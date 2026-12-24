@@ -1,0 +1,131 @@
+import { StrictMode, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import './style.css';
+import { api } from './api';
+import { Provider, useApp } from './ctx';
+import { inApp, register } from './pwa';
+import { Avatar, Ico } from './ui';
+import { Welcome, Login, Register, Onboarding, WaitlistPage, BannedPage, RestorePage } from './pages/auth';
+import { AgePage, ProgressPage } from './pages/verify';
+import { Home, MemberPage, FiltersPage } from './pages/discover';
+import { LikesPage } from './pages/likes';
+import { ChatPage, SupportPage } from './pages/chat';
+import { PlansPage, CheckoutPage, MembershipPage, CardReturn, DevCard } from './pages/pay';
+import { MmPage, MmBook, MmContract, MmRecPage } from './pages/mm';
+import { MePage, EditProfile, SettingsPage, CompaniesPage, BlocksPage, NoticesPage, SafetyPage, AppealPage, DeletePage, InstallPage, ContactPage } from './pages/me';
+import { LegalPage, LEGAL } from './pages/legal';
+
+const TABS = [['/', 'cards', '推荐'], ['/likes', 'heart', '心动'], ['/chat', 'chat', '消息'], ['/mm', 'mm', '红娘'], ['/me', 'me', '我的']] as const;
+
+function Nav() {
+  const { me } = useApp(), u = me.unread ?? {}, t = me.plan?.tier;
+  const n: Record<string, number> = { '/likes': u.likes, '/chat': u.messages, '/mm': u.mm, '/me': u.notices };
+  return (
+    <nav className="nav" aria-label="主导航">
+      <Link to="/" className="logo">HeartLink</Link>
+      {TABS.map(([to, i, l]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}><Ico n={i} s={23} />{l}{n[to] > 0 && <span className="dot" aria-label={`${n[to]} 条未读`}>{n[to] > 99 ? '99+' : n[to]}</span>}</NavLink>)}
+      {me.plan && <Link to={me.plan.beta || t !== 'FREE' ? '/membership' : '/plans'} className="vipbox"><b>{me.plan.beta ? '内测会员' : t === 'FREE' ? '普通会员' : t + ' 会员'}</b><span className="xs">{me.plan.beta ? '内测期间免费使用全部 VIP 权益' : t === 'FREE' ? '开通 VIP 查看谁喜欢我' : '查看会员权益和到期日'}</span></Link>}
+    </nav>
+  );
+}
+
+/** 互相喜欢时弹出的全屏页（M01）。 */
+function MatchModal() {
+  const { match, setMatch, me, reload } = useApp(), nav = useNavigate();
+  useEffect(() => {
+    if (!match) return;
+    api.post(`/matches/${match.id}/seen`).then(() => reload()).catch(() => {});
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setMatch(null);
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [match?.id]); // eslint-disable-line
+  if (!match) return null;
+  const go = (text = '') => { setMatch(null); nav('/chat/' + match.threadId, { state: { text } }); };
+  return (
+    <div className="mat" role="dialog" aria-modal="true" aria-label="配对成功">
+      <h1>互相喜欢了！</h1>
+      <p style={{ opacity: 0.9, marginTop: 6 }}>你和{match.peer.name}都喜欢了对方</p>
+      <div className="pics"><Avatar id={me.photo?.id} size={112} alt="我" /><Avatar id={match.peer.photos[0]} size={112} alt={match.peer.name} /></div>
+      {match.openers.length > 0 && <p className="sm" style={{ opacity: 0.85, marginBottom: 8 }}>可以这样开场</p>}
+      {match.openers.map((o) => <button key={o} className="op" onClick={() => go(o)}>{o}</button>)}
+      <div style={{ width: '100%', maxWidth: 320, marginTop: 24 }} className="stack">
+        <button className="btn lk2" autoFocus onClick={() => go()}>发消息打招呼</button>
+        <button className="btn" style={{ border: '1.5px solid rgba(255,255,255,.6)' }} onClick={() => setMatch(null)}>继续看推荐</button>
+      </div>
+    </div>
+  );
+}
+
+function Shell() {
+  const { me, online } = useApp(), loc = useLocation(), nav = useNavigate();
+  const [update, setUpdate] = useState<(() => void) | null>(null), [hideIn, setHideIn] = useState(false);
+  useEffect(() => { register((f) => setUpdate(() => f), (l) => nav(l)); }, []); // eslint-disable-line
+  useEffect(() => { scrollTo(0, 0); }, [loc.pathname]);
+  const top = (
+    <>
+      {!online && <div className="ban full red" role="status"><Ico n="warn" s={18} />没有连接网络，恢复后会自动更新</div>}
+      {inApp && !hideIn && <div className="ban full"><Ico n="warn" s={18} /><span style={{ flex: 1 }}>你正在{inApp}里浏览。请点右上角菜单，用 {/iPhone|iPad/.test(navigator.userAgent) ? 'Safari' : 'Chrome'} 打开，才能保存登录状态和接收通知。{inApp === 'LINE' && <> <a className="link" href={location.origin + '/?openExternalBrowser=1'}>用浏览器打开</a></>}</span><button aria-label="关闭提示" onClick={() => setHideIn(true)}><Ico n="x" s={18} /></button></div>}
+      {update && <div className="ban full" role="status"><Ico n="bell" s={18} /><span style={{ flex: 1 }}>有新版本可用</span><button className="link" onClick={update}>立即更新</button></div>}
+    </>
+  );
+  const legal = Object.keys(LEGAL).map((k) => <Route key={k} path={'/' + k} element={<LegalPage id={k} />} />);
+  const stage = me.login ? me.stage : 'out';
+  const page = (els: React.ReactNode) => <main className="main">{top}<Routes>{legal}{els}</Routes></main>;
+
+  if (stage === 'out') return page(<><Route path="/" element={<Welcome />} /><Route path="/login/:channel" element={<Login />} /><Route path="*" element={<Navigate to="/" replace state={{ next: loc.pathname }} />} /></>);
+  if (stage === 'declare') return page(<Route path="*" element={<Register />} />);
+  if (stage === 'waitlist') return page(<Route path="*" element={<WaitlistPage />} />);
+  if (stage === 'banned' || stage === 'disabled') return page(<Route path="*" element={<BannedPage />} />);
+  if (stage === 'pending_delete') return page(<Route path="*" element={<RestorePage />} />);
+  if (stage === 'onboarding') return page(<><Route path="/onboarding" element={<Onboarding />} /><Route path="/settings/delete" element={<DeletePage />} /><Route path="*" element={<Navigate to="/onboarding" replace />} /></>);
+
+  const browse = stage === 'active' || stage === 'need_age';
+  const tabbed = /^\/(likes|mm|me)?$/.test(loc.pathname) || loc.pathname === '/chat';
+  const nav2 = browse || loc.pathname === '/me';
+  return (
+    <div className={'app' + (nav2 ? ' withnav' : '')}>
+      {nav2 && <div className={tabbed ? '' : 'pcnav'}><Nav /></div>}
+      <main className={'main' + (tabbed && nav2 ? ' tabbed' : '')}>
+        {top}
+        <Routes>
+          {legal}
+          <Route path="/" element={browse ? <Home /> : <Navigate to="/progress" replace />} />
+          <Route path="/onboarding" element={stage !== 'rejected' && me.progress.age.status === 'none' ? <Navigate to="/age" replace state={{ first: true }} /> : <Navigate to="/me/edit" replace />} />
+          <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/age" element={<AgePage />} />
+          <Route path="/u/:id" element={<MemberPage />} />
+          <Route path="/filters" element={<FiltersPage />} />
+          <Route path="/likes" element={<LikesPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/chat/:id" element={<ChatPage />} />
+          <Route path="/support" element={<SupportPage />} />
+          <Route path="/plans" element={<PlansPage />} />
+          <Route path="/checkout/:item" element={<CheckoutPage />} />
+          <Route path="/membership" element={<MembershipPage />} />
+          <Route path="/card/return" element={<CardReturn />} />
+          <Route path="/dev/card" element={<DevCard />} />
+          <Route path="/mm" element={<MmPage />} />
+          <Route path="/mm/book" element={<MmBook />} />
+          <Route path="/mm/rec/:id" element={<MmRecPage />} />
+          <Route path="/mm/contract/:id" element={<MmContract />} />
+          <Route path="/me" element={<MePage />} />
+          <Route path="/me/edit" element={<EditProfile />} />
+          <Route path="/notices" element={<NoticesPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/companies" element={<CompaniesPage />} />
+          <Route path="/settings/blocks" element={<BlocksPage />} />
+          <Route path="/settings/contact/:channel" element={<ContactPage />} />
+          <Route path="/settings/delete" element={<DeletePage />} />
+          <Route path="/install" element={<InstallPage />} />
+          <Route path="/safety" element={<SafetyPage />} />
+          <Route path="/safety/appeal" element={<AppealPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+      <MatchModal />
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><Provider><Shell /></Provider></BrowserRouter></StrictMode>);

@@ -1,0 +1,72 @@
+package jp.heartlink.admin;
+
+import jp.heartlink.common.*;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.util.*;
+
+/** B07 数据看板：PRD 第 17 章的指标，只有汇总数字，不含个人信息。 */
+@RestController
+@RequestMapping("/admin-api/metrics")
+@Role({Role.OPS, Role.FINANCE})
+public class MetricsController {
+    private final Db db;
+    private final AppClock clock;
+    private final Audit audit;
+    private final Cfg cfg;
+    public MetricsController(Db db, AppClock clock, Audit audit, Cfg cfg) { this.db = db; this.clock = clock; this.audit = audit; this.cfg = cfg; }
+
+    private static Map<String, Object> m(String name, String def, long a, long b, String target) {
+        return Json.map("name", name, "def", def, "num", a, "den", b, "rate", b == 0 ? null : Math.round(1000.0 * a / b) / 10.0, "target", target);
+    }
+
+    @GetMapping
+    public Map<String, Object> metrics(@RequestParam(defaultValue = "30") int days, @RequestParam(defaultValue = "") String gender) {
+        ApiException.check(days >= 1 && days <= 366 && Set.of("", "m", "f").contains(gender), "参数无效");
+        LocalDateTime now = clock.now(), from = clock.today().minusDays(days - 1L).atStartOfDay();
+        String g = gender.isEmpty() ? "" : " and u.gender='" + gender + "'"; // 只可能是 m、f
+        List<Map<String, Object>> l = new ArrayList<>();
+        if (gender.isEmpty()) l.add(m("注册转化率", "完成手机验证 ÷ 打开欢迎页", db.num("select count(*) from events where name='otp_verified' and created_at>=?", from), db.num("select count(*) from events where name='view_welcome' and created_at>=?", from), "≥25%"));
+        l.add(m("认证完成率", "注册后 7 天内成为认证会员的比例", db.num("select count(*) from users u where u.created_at>=? and u.verified_at<u.created_at + interval 7 day" + g, from), db.num("select count(*) from users u where u.created_at>=? and u.gender is not null" + g, from), "≥60%"));
+        LocalDate day = clock.appDay();
+        l.add(m("当日可推荐充足率", "今日推荐 ≥10 人的认证会员 ÷ 今日有推荐记录的认证会员", db.num("select count(*) from (select r.user_id from recs r join users u on u.id=r.user_id where r.day=? and u.verified_at is not null" + g + " group by r.user_id having count(*)>=10) x", day),
+            db.num("select count(distinct r.user_id) from recs r join users u on u.id=r.user_id where r.day=? and u.verified_at is not null" + g, day), "≥90%"));
+        l.add(m("配对率", "配对数 ÷ 喜欢数", db.num("select count(*) from matches where created_at>=?", from), db.num("select count(*) from likes l join users u on u.id=l.from_id where l.created_at>=?" + g, from), "持续跟踪"));
+        l.add(m("开聊率", "48 小时内有人发出第一条消息的配对 ÷ 全部配对", db.num("select count(*) from matches where created_at>=? and first_message_at<created_at + interval 48 hour", from), db.num("select count(*) from matches where created_at>=?", from), "≥50%"));
+        for (int d : new int[]{7, 30}) l.add(m(d + " 日留存", "认证后第 " + d + " 天及以后仍有活动的会员比例", db.num("select count(*) from users u where u.verified_at between ? and ? and u.last_active_at>=u.verified_at + interval " + d + " day" + g, from.minusDays(d), now.minusDays(d)),
+            db.num("select count(*) from users u where u.verified_at between ? and ?" + g, from.minusDays(d), now.minusDays(d)), d == 7 ? "≥40%" : "≥25%"));
+        l.add(m("月付费率", "近 30 天有付费的会员 ÷ 近 30 天活跃会员", db.num("select count(distinct o.user_id) from orders o join users u on u.id=o.user_id where o.paid_at>=?" + g, now.minusDays(30)), db.num("select count(*) from users u where u.last_active_at>=? and u.gender is not null" + g, now.minusDays(30)), "≥5%（第 12 个月）"));
+        long renewed = db.num("select count(*) from orders o join users u on u.id=o.user_id where o.kind='renew' and o.paid_at>=?" + g, from), ended = db.num("select count(*) from subscriptions s join users u on u.id=s.user_id where s.status='ended' and s.ended_at>=? and s.plan<>'MM'" + g, from);
+        l.add(m("续费率", "到期订阅中续订的比例", renewed, renewed + ended, "≥70%"));
+        l.add(m("审核及时率", cfg.i("review.photoHours") + " 小时内完成的资料审核 ÷ 全部资料审核", db.num("select count(*) from reviews where auto=0 and decided_at>=? and decided_at<=created_at + interval ? hour", from, cfg.i("review.photoHours")), db.num("select count(*) from reviews where auto=0 and decided_at>=? and status<>'canceled'", from), "≥95%"));
+        l.add(m("举报处理及时率", "24 小时内处理完的举报 ÷ 全部举报", db.num("select count(*) from reports where created_at>=? and decided_at<=due_at", from), db.num("select count(*) from reports where created_at>=? and (decided_at is not null or due_at<?)", from, now), "≥95%"));
+
+        Map<String, Map<String, Object>> daily = new LinkedHashMap<>();
+        for (int i = 0; i < days; i++) daily.put(from.toLocalDate().plusDays(i).toString(), Json.map("day", from.toLocalDate().plusDays(i).toString(), "registered", 0L, "verified", 0L, "matches", 0L, "revenue", 0L));
+        fill(daily, "registered", "select date(u.created_at) d, count(*) n from users u where u.created_at>=?" + g + " group by d", from);
+        fill(daily, "verified", "select date(u.verified_at) d, count(*) n from users u where u.verified_at>=?" + g + " group by d", from);
+        fill(daily, "matches", "select date(created_at) d, count(*) n from matches where created_at>=? group by d", from);
+        fill(daily, "revenue", "select date(o.paid_at) d, sum(o.amount-o.refunded_amount) n from orders o join users u on u.id=o.user_id where o.paid_at>=?" + g + " group by d", from);
+        Row pool = db.one("select sum(gender='m') m, sum(gender='f') f from users where status='open' and verified_at is not null");
+        return Json.map("metrics", l, "daily", daily.values(), "pool", Json.map("m", (long) pool.dbl("m"), "f", (long) pool.dbl("f"), "waitlist", db.num("select count(*) from users where status='waitlist'")),
+            "plans", db.list("select plan, count(*) n from subscriptions where status in ('active','grace') group by plan"));
+    }
+
+    private void fill(Map<String, Map<String, Object>> daily, String key, String sql, Object... a) {
+        for (Row r : db.list(sql, a)) { var x = daily.get(r.date("d").toString()); if (x != null) x.put(key, (long) r.dbl("n")); }
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(Staff s, @RequestParam(defaultValue = "30") int days, @RequestParam(defaultValue = "") String gender) {
+        Map<String, Object> d = metrics(days, gender);
+        StringBuilder x = new StringBuilder("\uFEFF指标,定义,分子,分母,比率（%）,目标\r\n");
+        for (Object o : (List<?>) d.get("metrics")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", OpsController.csv((String) r.get("name")), OpsController.csv((String) r.get("def")), r.get("num").toString(), r.get("den").toString(), r.get("rate") == null ? "" : r.get("rate").toString(), OpsController.csv((String) r.get("target")))).append("\r\n"); }
+        x.append("\r\n日期,注册,认证,配对,收入（日元）\r\n");
+        for (Object o : (Collection<?>) d.get("daily")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", r.get("day").toString(), r.get("registered").toString(), r.get("verified").toString(), r.get("matches").toString(), r.get("revenue").toString())).append("\r\n"); }
+        audit.log(s, "导出指标", null, "days", days);
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=metrics.csv").contentType(MediaType.parseMediaType("text/csv;charset=UTF-8")).body(x.toString().getBytes(StandardCharsets.UTF_8));
+    }
+}

@@ -1,0 +1,93 @@
+package jp.heartlink.member;
+
+import jp.heartlink.common.*;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/** 对外展示的资料：只取审核通过的内容，去掉会员选择不公开的字段。 */
+@Component
+public class Cards {
+    private final Db db;
+    private final AppClock clock;
+
+    public Cards(Db db, AppClock clock) { this.db = db; this.clock = clock; }
+
+    private static final String SQL = "select u.id,u.birth_date,u.pref,u.city,u.gender,u.age_status,u.live_verified,u.edu_verified,u.income_verified,u.last_active_at,u.paused,u.settings,p.* from users u join profiles p on p.user_id=u.id where u.id in (%s)";
+
+    /** 粗略活跃时间，不显示实时在线。 */
+    public static String activeLabel(LocalDateTime last, LocalDateTime now) {
+        long h = Duration.between(last, now).toHours();
+        return h < 3 ? "3 小时内在线" : last.toLocalDate().equals(now.toLocalDate()) ? "今天在线" : h < 72 ? "3 天内在线" : h < 168 ? "1 周内在线" : null;
+    }
+
+    public static List<String> badges(Row u) {
+        List<String> b = new ArrayList<>();
+        if ("approved".equals(u.str("ageStatus"))) b.add("年龄确认");
+        if (u.bool("liveVerified")) b.add("真人认证");
+        if (u.bool("eduVerified")) b.add("学历认证");
+        if (u.bool("incomeVerified")) b.add("收入认证");
+        return b;
+    }
+
+    public Map<Long, Map<String, Object>> brief(Collection<Long> ids) {
+        Map<Long, Map<String, Object>> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        Map<Long, List<Long>> photos = photos(ids);
+        for (Row u : db.list(SQL.formatted(Db.in(ids)))) out.put(u.lng("id"), brief(u, photos.getOrDefault(u.lng("id"), List.of())));
+        return out;
+    }
+
+    private Map<Long, List<Long>> photos(Collection<Long> ids) {
+        Map<Long, List<Long>> m = new HashMap<>();
+        for (Row r : db.list("select id,user_id from photos where status='approved' and user_id in (" + Db.in(ids) + ") order by pos,id")) m.computeIfAbsent(r.lng("userId"), k -> new ArrayList<>()).add(r.lng("id"));
+        return m;
+    }
+
+    private Map<String, Object> brief(Row u, List<Long> photos) {
+        Set<String> hide = new HashSet<>(u.strings("hiddenFields"));
+        List<String> tags = new ArrayList<>();
+        if (u.has("marryWhen") && !hide.contains("marryWhen")) tags.add(u.str("marryWhen").equals("right_one") ? "遇到合适的人就结婚" : "希望" + (u.str("marryWhen").equals("soon") ? "尽快结婚" : " 1–2 年内结婚"));
+        if ("no".equals(u.str("smoking")) && !hide.contains("smoking")) tags.add("不吸烟");
+        for (String t : u.strings("tags")) if (tags.size() < 3) tags.add(t);
+        String travel = (String) u.obj("settings").get("travelPref");
+        return Json.map("id", u.lng("id"), "name", u.str("nickname"), "age", AppClock.age(u.date("birthDate"), clock.today()),
+            "pref", travel != null ? travel : u.str("pref"), "city", travel != null ? null : u.str("city"),
+            "occupation", hide.contains("occupation") ? null : u.str("occupation"), "height", hide.contains("height") ? null : u.get("height"),
+            "badges", badges(u), "tags", tags, "photos", photos);
+    }
+
+    public Map<String, Object> full(long id) {
+        Row u = db.one(SQL.formatted(id));
+        if (u == null) throw ApiException.notFound();
+        Map<String, Object> m = brief(u, photos(List.of(id)).getOrDefault(id, List.of()));
+        Set<String> hide = new HashSet<>(u.strings("hiddenFields"));
+        List<String[]> f = new ArrayList<>();
+        add(f, hide, "height", "身高", u.has("height") ? u.i("height") + " cm" : null);
+        add(f, hide, "education", "学历", u.has("education") ? Dict.label("education", u.str("education")) + (u.bool("eduVerified") ? "（已认证）" : "") : null);
+        add(f, hide, "occupation", "职业", u.str("occupation"));
+        add(f, hide, "income", "年收入", u.has("income") ? Dict.label("income", u.str("income")) + (u.bool("incomeVerified") ? "（已认证）" : "（自述）") : null);
+        add(f, hide, "marriage", "婚史", join("，", Dict.label("marriage", u.str("marriage")), Dict.label("hasChildren", u.str("hasChildren"))));
+        add(f, hide, "stay", "在日年限", join("，", u.has("yearsInJapan") ? u.i("yearsInJapan") + " 年" : null, Dict.label("stayPlan", u.str("stayPlan"))));
+        add(f, hide, "hometown", "家乡", u.str("hometown"));
+        add(f, hide, "smoking", "吸烟／饮酒", join("／", Dict.label("smoking", u.str("smoking")), Dict.label("drinking", u.str("drinking"))));
+        add(f, hide, "marryWhen", "希望何时结婚", Dict.label("marryWhen", u.str("marryWhen")));
+        add(f, hide, "acceptChildren", "对方有子女", Dict.label("acceptChildren", u.str("acceptChildren")));
+        m.put("active", activeLabel(u.time("lastActiveAt"), clock.now()));
+        m.put("bio", u.str("bio"));
+        m.put("allTags", u.strings("tags"));
+        m.put("fields", f.stream().map(x -> Json.map("k", x[0], "v", x[1])).toList());
+        String ideal = join("，", u.has("idealAgeMin") ? u.i("idealAgeMin") + "–" + u.i("idealAgeMax") + " 岁" : null, u.strings("idealPrefs").isEmpty() ? null : String.join("、", u.strings("idealPrefs")));
+        m.put("ideal", join("。", ideal, u.str("idealNote")));
+        return m;
+    }
+
+    private static void add(List<String[]> f, Set<String> hide, String key, String label, String v) { if (v != null && !hide.contains(key)) f.add(new String[]{label, v}); }
+
+    static String join(String sep, String... s) {
+        String r = String.join(sep, Arrays.stream(s).filter(x -> x != null && !x.isBlank()).toList());
+        return r.isEmpty() ? null : r;
+    }
+}

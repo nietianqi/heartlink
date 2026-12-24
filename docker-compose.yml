@@ -1,0 +1,25 @@
+# 本地开发用的 MySQL。端口 3390，避开本机已有的 3306/3307/3317。
+name: heartlink
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: heartlink-mysql
+    ports: ["127.0.0.1:3390:3306"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-heartlink_dev}
+      MYSQL_DATABASE: heartlink
+      TZ: Asia/Tokyo
+    # log_bin_trust_function_creators：创建“日志不可修改”触发器需要
+    # 后两项只为开发和测试提速，生产数据库不要这样设置
+    command: >
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+      --default-time-zone=+09:00 --log-bin-trust-function-creators=1
+      --innodb-flush-log-at-trx-commit=2 --sync-binlog=0
+    volumes: ["heartlink-mysql:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+volumes:
+  heartlink-mysql:

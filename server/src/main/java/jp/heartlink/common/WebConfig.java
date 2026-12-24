@@ -1,0 +1,157 @@
+package jp.heartlink.common;
+
+import jakarta.servlet.*;
+import jakarta.servlet.http.*;
+import jp.heartlink.admin.StaffInterceptor;
+import jp.heartlink.auth.MemberInterceptor;
+import org.apache.catalina.connector.Connector;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.context.annotation.*;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.stereotype.Component;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.config.annotation.*;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import tools.jackson.databind.JacksonModule;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+    private final MemberInterceptor member;
+    private final StaffInterceptor staff;
+
+    public WebConfig(MemberInterceptor member, StaffInterceptor staff) { this.member = member; this.staff = staff; }
+
+    @Bean static JacksonModule hlTime() { return Json.module(); }
+
+    /** 管理后台走单独端口，对外可以绑定不同域名或只对公司网络开放。 */
+    @Bean static WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminPort(AppProps p) {
+        return f -> {
+            if (p.adminPort() <= 0) return;
+            Connector c = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
+            c.setPort(p.adminPort());
+            f.addAdditionalConnectors(c);
+        };
+    }
+
+    @Override public void addInterceptors(InterceptorRegistry r) {
+        r.addInterceptor(member).addPathPatterns("/api/**");
+        r.addInterceptor(staff).addPathPatterns("/admin-api/**");
+    }
+
+    @Override public void addArgumentResolvers(List<HandlerMethodArgumentResolver> l) { l.add(member); l.add(staff); }
+
+    /** 端口隔离、防跨站请求、安全响应头、限流、静态页面。 */
+    @Component
+    @Order(Ordered.HIGHEST_PRECEDENCE + 10)
+    static class EdgeFilter extends OncePerRequestFilter {
+        private final AppProps p;
+        private final Map<String, long[]> buckets = new ConcurrentHashMap<>();
+        EdgeFilter(AppProps p) { this.p = p; }
+
+        @Override protected void doFilterInternal(HttpServletRequest q, HttpServletResponse s, FilterChain chain) throws ServletException, IOException {
+            String path = q.getRequestURI();
+            boolean adminPort = q.getLocalPort() == p.adminPort();
+            boolean isAdminApi = path.startsWith("/admin-api/"), isApi = path.startsWith("/api/") || path.equals("/ws");
+            boolean mock = q.getServletContext().getServerInfo().contains("Mock");
+            if (!mock && (isAdminApi && !adminPort || isApi && adminPort)) { s.sendError(404); return; }
+
+            s.setHeader("X-Content-Type-Options", "nosniff");
+            s.setHeader("X-Frame-Options", "DENY");
+            s.setHeader("Referrer-Policy", "same-origin");
+            s.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+            s.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+                + (adminPort ? "" : "script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com; connect-src 'self' ws: wss: https://api.stripe.com; ")
+                + "object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'");
+            if (p.https()) s.setHeader("Strict-Transport-Security", "max-age=31536000");
+
+            if (isApi || isAdminApi) {
+                if (!path.startsWith("/api/photos/") && !path.startsWith("/api/likes/blur/")) s.setHeader("Cache-Control", "no-store"); // 图片接口自己设置缓存
+                boolean write = !q.getMethod().equals("GET") && !q.getMethod().equals("HEAD");
+                // 自定义请求头不能由其他网站的表单带上；支付回调靠签名校验
+                if (write && !path.equals("/api/pay/stripe/webhook") && q.getHeader("X-HL") == null) { fail(s, 403, "csrf", "请求来源无效，请刷新页面"); return; }
+                if (!mock && !allow(q.getRemoteAddr() + (path.startsWith("/api/auth/") ? ":auth" : ""), path.startsWith("/api/auth/") ? p.rateLimit() / 10 : p.rateLimit())) {
+                    fail(s, 429, "rate_limited", "操作太频繁，请稍后再试");
+                    return;
+                }
+                chain.doFilter(q, s);
+                return;
+            }
+            serveStatic(path, adminPort ? p.adminDir() : p.webDir(), q, s);
+        }
+
+        /** 每个 IP 每分钟的请求上限。 */
+        private boolean allow(String key, int perMinute) {
+            long minute = System.currentTimeMillis() / 60_000;
+            if (buckets.size() > 50_000) buckets.clear();
+            long[] b = buckets.compute(key, (k, v) -> v == null || v[0] != minute ? new long[]{minute, 1} : new long[]{minute, v[1] + 1});
+            return b[1] <= perMinute;
+        }
+
+        private void serveStatic(String path, String dir, HttpServletRequest q, HttpServletResponse s) throws IOException {
+            Path root = Path.of(dir).toAbsolutePath().normalize();
+            Path f = root.resolve(path.substring(1)).normalize();
+            if (!f.startsWith(root)) { s.sendError(404); return; }
+            boolean page = !Files.isRegularFile(f);
+            if (page) {
+                if (path.startsWith("/assets/")) { s.sendError(404); return; }
+                f = root.resolve("index.html"); // 单页应用
+            }
+            if (!Files.isRegularFile(f)) {
+                s.setStatus(404);
+                s.setContentType("text/plain;charset=UTF-8");
+                s.getWriter().write("前端还没有构建：请在 app 目录运行 npm run build，或用 npm run dev 开发。");
+                return;
+            }
+            String n = f.getFileName().toString();
+            s.setContentType(n.endsWith(".js") ? "text/javascript;charset=UTF-8" : n.endsWith(".css") ? "text/css;charset=UTF-8" : n.endsWith(".html") ? "text/html;charset=UTF-8"
+                : n.endsWith(".svg") ? "image/svg+xml" : n.endsWith(".png") ? "image/png" : n.endsWith(".webmanifest") ? "application/manifest+json" : "application/octet-stream");
+            s.setHeader("Cache-Control", path.startsWith("/assets/") && !page ? "public, max-age=31536000, immutable" : "no-cache");
+            s.setContentLengthLong(Files.size(f));
+            if (!q.getMethod().equals("HEAD")) Files.copy(f, s.getOutputStream());
+        }
+    }
+
+    static void fail(HttpServletResponse s, int status, String code, String msg) throws IOException {
+        s.setStatus(status);
+        s.setContentType("application/json;charset=UTF-8");
+        s.getWriter().write(Json.str(Json.map("code", code, "message", msg)));
+    }
+
+    @RestControllerAdvice
+    static class Errors {
+        private static ResponseEntity<Object> of(int status, String code, String msg, Map<String, Object> extra) {
+            Map<String, Object> b = Json.map("code", code, "message", msg);
+            if (extra != null) b.putAll(extra);
+            return ResponseEntity.status(status).body(b);
+        }
+        @ExceptionHandler ResponseEntity<Object> api(ApiException e) { return of(e.status, e.code, e.getMessage(), e.extra); }
+        @ExceptionHandler ResponseEntity<Object> dup(DuplicateKeyException e) { return of(409, "conflict", "已经提交过了，请刷新后再看", null); }
+        @ExceptionHandler ResponseEntity<Object> big(MaxUploadSizeExceededException e) { return of(413, "too_large", "文件太大，单张不能超过 10 MB", null); }
+        @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
+        ResponseEntity<Object> bad(Exception e) { return of(400, "invalid", "请求格式不正确", null); }
+        @ExceptionHandler({NoResourceFoundException.class, HttpRequestMethodNotSupportedException.class}) ResponseEntity<Object> none(Exception e) { return of(404, "not_found", "接口不存在", null); }
+        @ExceptionHandler ResponseEntity<Object> any(Exception e) {
+            String id = Crypto.hex(4);
+            LoggerFactory.getLogger("jp.heartlink.error").error("[{}] 未处理的异常", id, e);
+            return of(500, "server_error", "系统出错了，请稍后再试（编号 " + id + "）", null);
+        }
+    }
+}

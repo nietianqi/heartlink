@@ -1,0 +1,95 @@
+package jp.heartlink.common;
+
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+
+/** 后台可改的业务参数（PRD 里标“建议值”的数字）。这里是默认值，后台修改后存 app_config。 */
+@Component
+@SuppressWarnings("unchecked")
+public class Cfg {
+    private final Db db;
+    private final AppClock clock;
+    private volatile Map<String, Object> cache;
+    private volatile long loadedAt;
+
+    public Cfg(Db db, AppClock clock) { this.db = db; this.clock = clock; }
+
+    private static Map<String, Object> rule(String code, String label, String kind, List<String> words, List<String> patterns) {
+        return Json.map("code", code, "label", label, "kind", kind, "words", words, "patterns", patterns);
+    }
+
+    public static Map<String, Object> defaults() {
+        return Json.map(
+            "billing", Json.map("enabled", false),
+            "quotas", Json.map(
+                "FREE", Json.map("recs", 10, "select", 0, "likes", 20, "newchats", 5, "supers", 0, "weight", 1.0),
+                "VIP", Json.map("recs", 20, "select", 0, "likes", -1, "newchats", -1, "supers", 5, "weight", 1.2),
+                "SVIP", Json.map("recs", 20, "select", 5, "likes", -1, "newchats", -1, "supers", 10, "weight", 1.4)),
+            "prices", Json.map("VIP", 2980, "SVIP", 5980, "MM", 19800),
+            "super", Json.map("enabled", false, "price", 200, "validDays", 90, "dailyMax", 10),
+            "openPrefs", List.of("东京都", "神奈川县", "埼玉县", "千叶县"),
+            // minBase：认证会员达到这个人数后才开始限制比例，否则开业第二位会员就会被排队
+            "ratio", Json.map("enabled", true, "max", 1.5, "minBase", 50),
+            "recs", Json.map("match", 50, "active", 25, "complete", 15, "newcomer", 10, "exposureCap", 50, "skipDays", 30, "likeDays", 30, "rematchDays", 90),
+            "review", Json.map("femaleFirst", true, "photoHours", 12, "ageHours", 24, "idImageDays", 30),
+            "risk", Json.map("hitLimit", 3, "reportLimit", 2, "rules", List.of(
+                rule("invest", "投资推销", "fraud", List.of("投资", "理财", "炒股", "收益", "翻倍", "稳赚", "外汇", "期货", "带你赚", "返利"), List.of()),
+                rule("crypto", "虚拟货币", "fraud", List.of("虚拟货币", "数字货币", "加密货币", "比特币", "以太坊", "USDT", "币圈", "仮想通貨"), List.of()),
+                rule("account", "开户", "fraud", List.of("开户", "入金", "交易平台", "内部消息"), List.of()),
+                rule("money", "借钱、转账", "fraud", List.of("借钱", "借我", "借点", "转账", "汇款", "打钱", "周转", "垫付", "礼品卡", "PayPay送", "代购垫"), List.of()),
+                rule("link", "外部链接", "contact", List.of(), List.of("https?://\\S+", "www\\.\\S+", "\\b[a-z0-9-]+\\.(com|net|cn|jp|io|top|xyz|vip|cc|me)\\b")),
+                rule("contact", "站外联系方式", "contact", List.of("加我line", "加line", "line id", "lineid", "微信号", "加微信", "加我微信", "加v", "vx", "qq号", "whatsapp", "telegram"),
+                    List.of("(微信|wechat|wx|line)[：: ]*[a-z0-9_-]{5,}", "0[789]0[- ]?\\d{4}[- ]?\\d{4}", "\\+81[- ]?\\d", "1[3-9]\\d{9}"))),
+                "meetWords", List.of("见面", "见个面", "约饭", "吃个饭", "喝咖啡", "喝杯咖啡", "周末有空", "出来玩", "在哪见")),
+            "mm", Json.map("quota", 3, "months", 3, "replyDays", 3, "carryOver", true),
+            "seller", Json.map("name", "", "representative", "", "address", "", "phone", "", "email", "", "invoiceNo", "", "datingNo", ""),
+            "welcome", Json.map("points", List.of(
+                Json.map("title", "实名认证", "text", "发消息前须用证件完成年龄确认，资料人工审核"),
+                Json.map("title", "同城推荐", "text", "按城市、年龄和结婚意愿推荐在日华人"),
+                Json.map("title", "红娘协助", "text", "需要时由红娘筛选人选、安排见面"))),
+            "templates", Json.map());
+    }
+
+    private Map<String, Object> all() {
+        Map<String, Object> c = cache;
+        if (c != null && System.currentTimeMillis() - loadedAt < 30_000) return c;
+        Map<String, Object> m = defaults();
+        for (Row r : db.list("select cfg_key, value from app_config")) m.put(r.str("cfgKey"), merge(m.get(r.str("cfgKey")), r.get("value")));
+        cache = m;
+        loadedAt = System.currentTimeMillis();
+        return m;
+    }
+
+    /** 新版本增加了参数时，旧配置里没有的键用默认值补上。 */
+    private static Object merge(Object def, Object val) {
+        if (def instanceof Map<?, ?> d && val instanceof Map<?, ?> v) {
+            Map<String, Object> out = new LinkedHashMap<>((Map<String, Object>) d);
+            v.forEach((k, x) -> out.put((String) k, merge(d.get(k), x)));
+            return out;
+        }
+        return val;
+    }
+
+    public Object get(String path) {
+        Object cur = all();
+        for (String k : path.split("\\.")) cur = cur instanceof Map<?, ?> m ? m.get(k) : null;
+        return cur;
+    }
+
+    public int i(String path) { return ((Number) get(path)).intValue(); }
+    public double d(String path) { return ((Number) get(path)).doubleValue(); }
+    public boolean b(String path) { return Boolean.TRUE.equals(get(path)); }
+    public String s(String path) { Object v = get(path); return v == null ? "" : v.toString(); }
+    public List<String> strings(String path) { return Json.strings(get(path)); }
+    public Map<String, Object> map(String path) { return (Map<String, Object>) get(path); }
+    public List<Map<String, Object>> maps(String path) { return (List<Map<String, Object>>) get(path); }
+
+    public void set(String key, Object value, Long staffId) {
+        db.exec("insert into app_config(cfg_key,value,updated_by,updated_at) values(?,?,?,?) on duplicate key update value=values(value),updated_by=values(updated_by),updated_at=values(updated_at)",
+            key, Json.str(value), staffId, clock.now());
+        cache = null;
+    }
+
+    public void reload() { cache = null; }
+}
