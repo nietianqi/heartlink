@@ -35,13 +35,11 @@ public class MockProvider implements PaymentProvider {
     @Override public Result subscribe(Card card, String plan, int price, String orderNo) { return charge(card, false, "mock_sub_" + Crypto.hex(8)); }
     @Override public Result payOnce(Card card, int amount, String title, String orderNo) { return charge(card, title.startsWith("renew"), null); }
     @Override public Result check(String paymentId, String subscriptionId) { return paymentId == null ? Result.failed("没有找到付款记录") : Result.paid(paymentId, subscriptionId); }
-    @Override public void changePrice(String subscriptionId, String plan, int price) {}
-    @Override public void setAutoRenew(String subscriptionId, boolean on) {}
+    @Override public Result find(Card card, boolean subscription, String orderNo) { return NONE; }
+    @Override public void sync(Target t) {}
     @Override public void cancelNow(String subscriptionId) {}
-    @Override public void pause(String subscriptionId) {}
-    @Override public void unpause(String subscriptionId, LocalDateTime nextCharge) {}
     @Override public Result retry(String subscriptionId, Card card, int amount, String orderNo) { return charge(card, true, subscriptionId); }
-    @Override public Result renewal(String subscriptionId, LocalDateTime periodEnd) { return new Result("none", null, null, null, null); }
+    @Override public Result renewal(String subscriptionId, LocalDateTime periodEnd) { return NONE; }
     @Override public boolean autoCharges() { return false; }
     @Override public String refund(String paymentId, int amount, String key) { return "mock_re_" + Crypto.hex(8); }
 }

@@ -39,12 +39,13 @@ export const left = (s: string) => { const m = Math.round((Date.parse(s) - Date.
 export const who = (u: { gender?: string | null; age?: number | null; pref?: string | null; city?: string | null }) => [label('gender', u.gender), u.age, (u.city ?? u.pref) || null].filter(Boolean).join(' · ');
 
 /** 带输入框的确认弹窗：说明必填时未填不能提交。 */
-export function Ask({ title, text, label: lab, yes, danger, min = 1, max = 500, initial = '', rows = 4, extra, onYes, onClose, placeholder }: { title: string; text?: ReactNode; label: string; yes: string; danger?: boolean; min?: number; max?: number; initial?: string; rows?: number; extra?: ReactNode; placeholder?: string; onYes: (v: string) => Promise<boolean | void>; onClose: () => void }) {
+export function Ask({ title, text, label: lab, yes, danger, min = 1, max = 500, initial = '', rows = 4, extra, picks, onYes, onClose, placeholder }: { picks?: string[]; title: string; text?: ReactNode; label: string; yes: string; danger?: boolean; min?: number; max?: number; initial?: string; rows?: number; extra?: ReactNode; placeholder?: string; onYes: (v: string) => Promise<boolean | void>; onClose: () => void }) {
   const [v, set] = useState(initial), [b, run] = useBusy(), n = [...v.trim()].length;
   return (
     <Sheet onClose={onClose} title={title}>
       {text && <div className="mu" style={{ marginBottom: 10 }}>{text}</div>}
       <label className="lab" htmlFor="ask">{lab}{min > 0 && <em>*</em>}{min > 1 && <span className={'v ' + (n < min ? 'mu' : 'okt')}>{n} / 至少 {min} 字</span>}</label>
+      {picks && <div className="bar" style={{ flexWrap: 'wrap', marginBottom: 8 }}>{picks.map((x) => <button key={x} className="btn sec s" aria-pressed={v.includes(x)} onClick={() => set(v.includes(x) ? v.replace(x, '').replace(/^；|；(?=；|$)/g, '') : [v.trim(), x].filter(Boolean).join('；'))}>{x}</button>)}</div>}
       <textarea id="ask" className="inp" rows={rows} maxLength={max} value={v} autoFocus placeholder={placeholder} onChange={(e) => set(e.target.value)} />
       {extra}
       <div className="acts"><button className="btn sec" onClick={onClose}>取消</button><button className={'btn ' + (danger ? 'danf' : 'pri')} disabled={b || n < min} onClick={() => run(async () => { if ((await onYes(v.trim())) !== false) onClose(); })}>{yes}</button></div>

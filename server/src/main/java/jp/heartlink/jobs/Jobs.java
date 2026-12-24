@@ -7,6 +7,7 @@ import jp.heartlink.discover.*;
 import jp.heartlink.matchmaker.MmService;
 import jp.heartlink.member.*;
 import jp.heartlink.notify.*;
+import jp.heartlink.site.Site;
 import org.slf4j.*;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,9 +32,10 @@ public class Jobs {
     private final Notifier notifier;
     private final Outbox outbox;
     private final Storage storage;
+    private final Site site;
 
-    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, ChatService chat, Notifier notifier, Outbox outbox, Storage storage) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.chat = chat; this.notifier = notifier; this.outbox = outbox; this.storage = storage;
+    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, ChatService chat, Notifier notifier, Outbox outbox, Storage storage, Site site) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.chat = chat; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
     }
 
     private interface Task { void run() throws Exception; }
@@ -67,6 +69,7 @@ public class Jobs {
         String today = clock.today().toString();
         daily("recs", LocalTime.of(5, 0), clock.appDay().toString(), recs::generateAll);
         daily("cleanup", LocalTime.of(3, 0), today, this::cleanup);
+        daily("search-engines", LocalTime.of(4, 0), today, site::announce);
         daily("likes-digest", LocalTime.of(20, 0), today, this::likesDigest);
         daily("meeting-reminder", LocalTime.of(18, 0), today, mm::remindMeetings);
         safe("review-alert", this::reviewAlert);

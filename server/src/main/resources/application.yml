@@ -19,7 +19,7 @@ spring:
 server:
   port: ${PORT:8180}
   forward-headers-strategy: ${FORWARD_HEADERS:none}
-  compression: { enabled: true, mime-types: "application/json,text/html,text/css,application/javascript,text/javascript,image/svg+xml" }
+  compression: { enabled: true, mime-types: "application/json,application/manifest+json,application/xml,text/plain,text/html,text/css,application/javascript,text/javascript,image/svg+xml" }
   tomcat: { max-http-form-post-size: 25MB }
 app:
   env: ${APP_ENV:dev}                       # dev | prod
@@ -37,4 +37,14 @@ app:
   sms: { provider: "${SMS_PROVIDER:log}", twilio-sid: "${TWILIO_SID:}", twilio-token: "${TWILIO_TOKEN:}", twilio-from: "${TWILIO_FROM:}" }
   push: { public-key: "${VAPID_PUBLIC:}", private-key: "${VAPID_PRIVATE:}", subject: "${VAPID_SUBJECT:mailto:support@heartlink.example}" }
   pay: { provider: "${PAY_PROVIDER:mock}", stripe-secret: "${STRIPE_SECRET:}", stripe-publishable: "${STRIPE_PUBLISHABLE:}", stripe-webhook-secret: "${STRIPE_WEBHOOK_SECRET:}", stripe-product: "${STRIPE_PRODUCT:}" }
-logging: { level: { root: INFO, org.flywaydb: WARN, com.zaxxer.hikari: WARN } }
+  seo:                                      # 公开页面（首页、价格、文章等）的搜索引擎设置
+    index: "${SEO_INDEX:auto}"              # auto：只有 prod 允许收录；测试站设 false，公开内测前不想被搜到也设 false
+    google: "${SEO_GOOGLE:}"                # 各搜索引擎后台给的验证码，留空就不输出
+    bing: "${SEO_BING:}"
+    baidu: "${SEO_BAIDU:}"
+    indexnow: "${SEO_INDEXNOW:}"            # IndexNow 密钥（8–128 位字母数字），填写后每天把有变化的页面通知 Bing 等搜索引擎
+logging:
+  level: { root: INFO, org.flywaydb: WARN, com.zaxxer.hikari: WARN }
+  file: { name: "${LOG_FILE:}" }             # 留空时只输出到控制台；生产环境填路径，例如 /var/log/heartlink/app.log
+  logback:
+    rollingpolicy: { max-history: 90, max-file-size: 50MB, file-name-pattern: "${LOG_FILE:heartlink}.%d{yyyy-MM-dd}.%i.gz", clean-history-on-start: true }

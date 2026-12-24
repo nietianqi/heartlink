@@ -1,9 +1,11 @@
 package jp.heartlink.safety;
 
 import jp.heartlink.auth.*;
+import jp.heartlink.billing.Billing;
 import jp.heartlink.common.*;
 import jp.heartlink.member.AccountService;
 import jp.heartlink.notify.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -21,9 +23,11 @@ public class SafetyService {
     private final Realtime realtime;
     private final AccountService accounts;
     private final Events events;
+    private final Billing billing;
+    private final ApplicationEventPublisher bus;
 
-    public SafetyService(Db db, AppClock clock, Cfg cfg, Crypto crypto, Notifier notifier, Sessions sessions, Realtime realtime, AccountService accounts, Events events) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.crypto = crypto; this.notifier = notifier; this.sessions = sessions; this.realtime = realtime; this.accounts = accounts; this.events = events;
+    public SafetyService(Db db, AppClock clock, Cfg cfg, Crypto crypto, Notifier notifier, Sessions sessions, Realtime realtime, AccountService accounts, Events events, Billing billing, ApplicationEventPublisher bus) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.crypto = crypto; this.notifier = notifier; this.sessions = sessions; this.realtime = realtime; this.accounts = accounts; this.events = events; this.billing = billing; this.bus = bus;
     }
 
     // ---------------------------------------------------------------- 屏蔽：双方互不可见，不通知对方
@@ -33,7 +37,7 @@ public class SafetyService {
             if (!db.exists("select 1 from users where id=?", to)) throw ApiException.notFound();
             db.exec("insert ignore into blocks(from_id,to_id,created_at) values(?,?,?)", from, to, clock.now());
             accounts.endMatch(from, to, from, "block");
-            db.exec("update mm_recs set status='canceled' where ((client_id=? and target_id=?) or (client_id=? and target_id=?)) and status in ('wait_a','wait_b','arranging','scheduled')", from, to, to, from);
+            bus.publishEvent(new AccountService.Unreachable(from, to, "屏蔽了对方"));
         });
     }
 
@@ -143,9 +147,13 @@ public class SafetyService {
             decision.equals("dismiss") ? "你提交的举报已核实，暂未发现违反社区准则的行为。感谢你帮助维护社区。" : "你举报的账号已处理，感谢你帮助维护社区。");
     }
 
-    /** 自动限制（没有截止时间的）在审核结束后解除；人工给的 7 天限制不受影响。 */
+    /** 自动限制（没有截止时间的）在审核结束后解除；之前人工给的 7 天限制还没到期时，恢复到原来的截止时间。 */
     private void liftAuto(long userId) {
-        if (db.exists("select 1 from users where id=? and restrict_level>0 and restrict_until is null", userId)) unrestrict(userId);
+        if (!db.exists("select 1 from users where id=? and restrict_level>0 and restrict_until is null", userId)) return;
+        Row r = db.one("select decided_at, decision_note from reports where target_id=? and decision='restrict' and coalesce(appeal_result,'')<>'revoke' and decided_at>? order by decided_at desc limit 1", userId, clock.now().minusDays(7));
+        if (r == null) { unrestrict(userId); return; }
+        db.exec("update users set restrict_level=2, restrict_until=?, restrict_reason=? where id=?", r.time("decidedAt").plusDays(7), r.str("decisionNote"), userId);
+        realtime.to(userId, Json.map("t", "me"));
     }
 
     public void ban(long id, boolean blockIds, boolean notifyPeers) {
@@ -165,7 +173,8 @@ public class SafetyService {
             if (m.str("status").equals("active")) accounts.endMatch(id, peer, null, "banned");
         }
         db.exec("update likes set status='removed' where (from_id=? or to_id=?) and status in ('active','matched')", id, id);
-        db.exec("update mm_recs set status='canceled' where (client_id=? or target_id=?) and status in ('wait_a','wait_b','arranging','scheduled')", id, id);
+        bus.publishEvent(new AccountService.Unreachable(id, null, "账号被停用"));
+        billing.stopAll(id); // 不能登录了，不再续费
         db.exec("update users set status='banned', banned_at=?, restrict_level=0, restrict_until=null where id=?", now, id);
         notifier.send(id, "banned", null);
         sessions.closeAll(id);
@@ -185,7 +194,7 @@ public class SafetyService {
             db.exec("update reports set status='appeal_closed',appeal_result=?,appeal_note=?,appeal_by=?,appeal_decided_at=? where id=?", result, note, staffId, now, reportId);
             if (revoke) {
                 if (r.str("decision").equals("ban")) {
-                    db.exec("update users set status='open', banned_at=null where id=? and status='banned'", id);
+                    db.exec("update users set status=if(profile_status='none','onboarding','open'), banned_at=null where id=? and status='banned'", id);
                     db.exec("delete from blocklist where reason='banned' and member_no=?", r.str("targetNo"));
                     // 申诉用的临时登录恢复成正常登录，会员不用重新登录
                     db.exec("update sessions set scope='full' where user_id=? and scope='appeal'", id);

@@ -33,7 +33,7 @@ public class OpsController {
         Object[] args = {a.atStartOfDay(), b.plusDays(1).atStartOfDay(), status, status, q, q, q};
         Row sum = db.one("select count(*) n, coalesce(sum(if(status in ('paid','refunding','refunded'),amount,0)),0) paid, coalesce(sum(refunded_amount),0) refunded" + w, args);
         Object[] more = Arrays.copyOf(args, args.length + 1);
-        more[args.length] = page * 50;
+        more[args.length] = Math.max(0, page) * 50;
         return Json.map("total", sum.i("n"), "paid", sum.dbl("paid"), "refunded", sum.dbl("refunded"), "items", db.list("select id,no,user_id,member_no,kind,item,amount,status,provider,provider_payment_id,method_label,failure,created_at,paid_at,refunded_amount" + w + " order by id desc limit 50 offset ?", more));
     }
 
@@ -103,6 +103,7 @@ public class OpsController {
         else if (def instanceof String) ApiException.check(v instanceof String t && t.length() <= 300, path + " 须是文字");
         else if (def instanceof List<?>) {
             ApiException.check(v instanceof List, path + " 的格式不正确");
+            if (path.startsWith("rejects.")) ApiException.check(!((List<?>) v).isEmpty() && ((List<?>) v).size() <= 12 && ((List<?>) v).stream().allMatch(x -> x instanceof String t && !t.isBlank() && t.length() <= 40), "驳回原因每项须有 1–12 条，每条最多 40 字");
             if (path.equals("openPrefs")) ApiException.check(Dict.prefs().keySet().containsAll((List<?>) v) && ((List<?>) v).stream().allMatch(p -> !Dict.prefs().get(p).isEmpty()), "只能开放已录入区市的都道府县");
             if (path.equals("risk.rules")) for (Object r : (List<?>) v) {
                 ApiException.check(r instanceof Map<?, ?> m && m.get("code") instanceof String && m.get("label") instanceof String && List.of("fraud", "contact").contains(m.get("kind")), "风险规则缺少名称或类型");
@@ -150,6 +151,6 @@ public class OpsController {
     public Object auditLogs(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page) {
         String like = "%" + q.replaceAll("[%_\\\\]", "") + "%";
         return Json.map("total", db.num("select count(*) from audit_logs where ?='' or staff_name like ? or action like ? or target like ?", q, like, like, like),
-            "items", db.list("select * from audit_logs where ?='' or staff_name like ? or action like ? or target like ? order by id desc limit 50 offset ?", q, like, like, like, page * 50));
+            "items", db.list("select * from audit_logs where ?='' or staff_name like ? or action like ? or target like ? order by id desc limit 50 offset ?", q, like, like, like, Math.max(0, page) * 50));
     }
 }

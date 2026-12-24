@@ -107,6 +107,7 @@ public class MmService {
     public void onPaid(Billing.ContractPaid e) {
         LocalDateTime now = clock.now();
         Row c = db.one("select * from mm_contracts where id=? for update", e.contractId());
+        if (c.str("status").equals("paused")) { restart(c, "会员补交费用，恢复服务，合同期顺延"); return; }
         if (!c.str("status").equals("offered")) return;
         boolean special = c.bool("special");
         db.exec("update mm_contracts set status=?, contract_at=?, cooling_until=?, start_at=?, end_at=? where id=?", special ? "cooling" : "serving", now,
@@ -114,6 +115,39 @@ public class MmService {
         long t = chat.staffThread(c.lng("userId"), "mm", c.lng("staffId"));
         chat.append(t, "system", null, "红娘服务已开始。请和红娘约一次访谈，说说你的情况和希望的条件。", List.of(), null);
         log(c.lng("id"), null, "会员完成签约并付款，合同书面已交付");
+    }
+
+    /** 续费没有扣到款：暂停服务，会员在“红娘”页补交后自动恢复。 */
+    @EventListener
+    public void onUnpaid(Billing.ContractUnpaid e) {
+        Row c = db.one("select * from mm_contracts where id=? for update", e.contractId());
+        if (!Set.of("cooling", "serving").contains(c.str("status")) || !c.time("endAt").isAfter(clock.now())) return;
+        db.exec("update mm_contracts set status='paused', paused_at=? where id=?", clock.now(), c.lng("id"));
+        log(c.lng("id"), null, "没有扣到续费款项，服务暂停；会员补交后自动恢复");
+        notifier.send(c.lng("userId"), "mm_unpaid", "/mm");
+    }
+
+    /** 有一方注销、被封禁或屏蔽了对方：推荐取消。已经约好见面的，要告诉另一方和红娘，免得白跑一趟。 */
+    @EventListener
+    public void onUnreachable(AccountService.Unreachable e) {
+        long id = e.userId();
+        for (Row r : db.list("select * from mm_recs where (client_id=? or target_id=?) and status in ('wait_a','wait_b','arranging','scheduled') for update", id, id)) {
+            boolean isA = r.lng("clientId") == id;
+            long other = r.lng(isA ? "targetId" : "clientId");
+            if (e.otherId() != null && e.otherId() != other) continue;
+            String st = r.str("status");
+            db.exec("update mm_recs set status='canceled' where id=?", r.lng("id"));
+            log(r.lng("contractId"), null, (isA ? "客户" : no(id)) + e.why() + "，与 " + no(isA ? other : r.lng("targetId")) + " 的推荐已取消" + (r.has("meetAt") ? "（原定见面：" + r.time("meetAt").format(MDHM) + "）" : ""));
+            if (Set.of("arranging", "scheduled").contains(st)) notifier.send(other, "mm_canceled", "/mm");
+            else if (st.equals("wait_b") && !isA) notifier.send(other, "mm_declined", "/mm");
+        }
+    }
+
+    public boolean unpaid(Row contract) { return billing.unpaid(contract); }
+
+    private void restart(Row c, String why) {
+        db.exec("update mm_contracts set status='serving', end_at=?, paused_at=null where id=?", c.time("endAt").plus(Duration.between(c.time("pausedAt"), clock.now())), c.lng("id"));
+        log(c.lng("id"), null, why);
     }
 
     /** 合同书面内容。经营者信息在后台配置，未填写时明确标出。 */
@@ -183,6 +217,7 @@ public class MmService {
         LocalDateTime now = clock.now();
         db.run(() -> {
             Row c = db.one("select * from mm_contracts where id=? for update", contractId);
+            if (c == null) throw ApiException.notFound();
             if (on) {
                 if (!c.str("status").equals("serving")) throw ApiException.conflict("只有服务中的合同可以暂停");
                 db.exec("update mm_contracts set status='paused', paused_at=? where id=?", now, contractId);
@@ -190,6 +225,7 @@ public class MmService {
                 log(contractId, staffId, "暂停服务，暂停期间不计合同期，也不扣款");
             } else {
                 if (!c.str("status").equals("paused")) throw ApiException.conflict("合同没有在暂停中");
+                if (billing.unpaid(c)) throw ApiException.conflict("合同因为没有扣到款而暂停，会员补交后会自动恢复");
                 db.exec("update mm_contracts set status='serving', end_at=?, paused_at=null where id=?", c.time("endAt").plus(Duration.between(c.time("pausedAt"), now)), contractId);
                 billing.pauseContract(contractId, c.time("pausedAt"));
                 log(contractId, staffId, "恢复服务，合同期顺延");
@@ -342,16 +378,16 @@ public class MmService {
     // ---------------------------------------------------------------- 定时任务
     public void tick() {
         LocalDateTime now = clock.now();
-        for (Row r : db.list("select id,contract_id,status,target_id from mm_recs where status in ('wait_a','wait_b') and expires_at<=?", now))
-            db.run(() -> { if (db.exec("update mm_recs set status='expired' where id=? and status in ('wait_a','wait_b') and expires_at<=?", r.lng("id"), now) == 1) log(r.lng("contractId"), null, (r.str("status").equals("wait_a") ? "客户" : no(r.lng("targetId"))) + " 3 天内没有回复，按暂不考虑处理"); });
+        Db.each("红娘推荐过期", db.list("select id,contract_id,status,target_id from mm_recs where status in ('wait_a','wait_b') and expires_at<=?", now), r ->
+            db.run(() -> { if (db.exec("update mm_recs set status='expired' where id=? and status in ('wait_a','wait_b') and expires_at<=?", r.lng("id"), now) == 1) log(r.lng("contractId"), null, (r.str("status").equals("wait_a") ? "客户" : no(r.lng("targetId"))) + " 没有在期限内回复，按暂不考虑处理"); }));
         db.exec("update mm_recs set status='met' where status='scheduled' and meet_at<=?", now);
         db.exec("update mm_contracts set status='serving' where status='cooling' and cooling_until<=?", now);
-        for (Row c : db.list("select * from mm_contracts where status in ('serving','cooling') and end_at<=?", now)) db.run(() -> {
+        Db.each("红娘合同到期", db.list("select * from mm_contracts where status in ('serving','cooling') and end_at<=?", now), c -> db.run(() -> {
             db.exec("update mm_contracts set status='ended' where id=?", c.lng("id"));
             billing.endContractSub(c.lng("id"), false);
             log(c.lng("id"), null, "合同到期");
             notifier.send(c.lng("userId"), "mm_contract_end", "/mm", "text", "红娘服务合同已到期，感谢你的信任。想继续服务可以联系红娘。");
-        });
+        }));
     }
 
     /** 见面前一天 18:00 提醒双方。 */
@@ -384,6 +420,6 @@ public class MmService {
         }
         Row t = db.one("select id from threads where user_id=? and kind='mm'", userId);
         return Json.map("verified", verified, "prices", Json.map("MM", cfg.i("prices.MM")), "billing", cfg.b("billing.enabled"), "mm", cfg.map("mm"), "consult", consult, "recs", list, "threadId", t == null ? null : t.lng("id"),
-            "contract", c == null ? null : Json.map("id", c.lng("id"), "no", c.str("no"), "status", c.str("status"), "staff", c.str("staffName"), "months", c.i("months"), "startAt", c.time("startAt"), "endAt", c.time("endAt"), "coolingUntil", c.time("coolingUntil"), "usage", usage(c)));
+            "contract", c == null ? null : Json.map("id", c.lng("id"), "no", c.str("no"), "status", c.str("status"), "staff", c.str("staffName"), "months", c.i("months"), "startAt", c.time("startAt"), "endAt", c.time("endAt"), "coolingUntil", c.time("coolingUntil"), "unpaid", billing.unpaid(c), "usage", usage(c)));
     }
 }

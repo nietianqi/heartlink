@@ -60,5 +60,21 @@ function Body({ d, by, gender, table, setT }: any) {
     <h2 style={{ margin: '20px 0 8px' }}>指标</h2>
     <div className="card p0 tw"><table><thead><tr><th>指标</th><th>怎么算</th><th className="r">分子 / 分母</th><th className="r">比率</th><th>目标</th><th>状态</th></tr></thead><tbody>{d.metrics.map((m: any) => <tr key={m.name}><td className="nw b">{m.name}</td><td className="mu">{m.def}</td><td className="r">{m.num.toLocaleString()} / {m.den.toLocaleString()}</td><td className="r b">{m.rate == null ? '—' : m.rate + '%'}</td><td className="nw">{m.target}</td><td className="nw"><State m={m} /></td></tr>)}</tbody></table></div>
     <p className="mu">人数少时比率波动大，先看分子和分母。</p>
+    <Load f={() => api.get('/metrics/site' + qs({ days: String(d.daily.length) }))} deps={[d.daily.length]}>{(s) => <Visits s={s} />}</Load>
+  </>;
+}
+
+const REF: Record<string, string> = { search: '搜索引擎', ai: 'AI 助手', social: '社交平台', direct: '直接打开或来源不明', internal: '站内点击', other: '其他网站' };
+/** 官网各页面带来了多少访问和注册。 */
+function Visits({ s }: { s: any }) {
+  const all = s.refs.reduce((a: number, r: any) => a + r.views, 0);
+  return <>
+    <h2 style={{ margin: '24px 0 8px' }}>官网页面</h2>
+    {!s.indexable && <p className="mu" style={{ marginBottom: 8 }}>现在的环境不允许搜索引擎收录，所以不会有搜索流量。正式环境（APP_ENV=prod）默认允许。</p>}
+    {!s.pages.length ? <div className="card mu">这段时间还没有人打开过公开页面。</div> : <>
+      <div className="card p0 tw"><table><thead><tr><th>页面</th><th>地址</th><th className="r">访问</th><th className="r">其中来自搜索</th><th className="r">带来的注册</th></tr></thead><tbody>{s.pages.map((p: any) => <tr key={p.path}><td className="nw b">{p.name}</td><td className="mu">{p.path}</td><td className="r">{yen(p.views)}</td><td className="r">{yen(p.search)}</td><td className="r">{yen(p.registered)}</td></tr>)}</tbody></table></div>
+      <div className="card p0 tw" style={{ marginTop: 12 }}><table><thead><tr><th>来源</th><th className="r">访问</th><th className="r">占比</th></tr></thead><tbody>{s.refs.map((r: any) => <tr key={r.ref}><td>{REF[r.ref] ?? r.ref}</td><td className="r">{yen(r.views)}</td><td className="r">{all ? Math.round((r.views / all) * 100) : 0}%</td></tr>)}</tbody></table></div>
+    </>}
+    <p className="mu">已排除搜索引擎的爬虫。同一个人打开几次就算几次。</p>
   </>;
 }

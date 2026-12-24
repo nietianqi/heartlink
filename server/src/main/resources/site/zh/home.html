@@ -1,0 +1,89 @@
+path: /
+type: home
+order: 1
+title: 在日华人征婚相亲 App｜HeartLink 认真找结婚对象
+desc: 只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身华人。聊天前先用证件确认年龄，资料人工审核，按城市推荐同城对象，需要时由中文红娘牵线。注册免费。
+h1: 在日华人，认真找结婚对象
+name: 首页
+lead: 只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身人士。聊天前先用证件确认年龄，资料和照片由人工审核。
+---
+<section class="hero"><div class="wrap">
+<div class="txt">
+<h1>{{h1}}</h1>
+<p class="lead">{{lead}}</p>
+<div class="act"><a class="btn" href="{{join}}">免费注册</a><a class="btn o" href="/how-it-works">看看怎么用</a></div>
+<p class="small">不用下载，手机和电脑的浏览器都能用。未满 18 岁禁止使用。</p>
+{{block points}}
+</div>
+<div class="phone"><img src="/shots/recs.webp" width="750" height="1300" alt="HeartLink 每日推荐页面：显示对方的年龄、城市、职业和两人的共同点" fetchpriority="high"></div>
+</div></section>
+
+<section class="sec"><div class="wrap two">
+<div>
+<h2>从注册到见面</h2>
+<p class="sub">资料填一次，之后每天看几位合适的人就够了。</p>
+<ol class="steps">
+<li><b>用手机号或邮箱注册</b><span>确认年满 18 岁、单身、居住在日本，填写性别、生日和城市。</span></li>
+<li><b>填资料、传照片</b><span>写清职业、婚史、什么时候想结婚。照片通常 {{photoHours}} 小时内审核完。</span></li>
+<li><b>用证件确认年龄</b><span>在留卡、驾驶证、护照或个人编号卡，加一张自拍。</span></li>
+<li><b>每天看推荐</b><span>优先推荐同城、年龄和结婚计划合得来的人。互相喜欢后就能聊天。</span></li>
+<li><b>约在公共场所见面</b><span>不想自己约，也可以请红娘协调时间和地点。</span></li>
+</ol>
+<p><a href="/how-it-works">查看完整的使用流程</a></p>
+</div>
+<figure><div class="shot"><img src="/shots/chat.webp" width="750" height="1300" loading="lazy" alt="聊天页面：对方提到投资时，系统在消息下方显示防诈骗提示"></div><figcaption>聊天里出现投资、借钱、转账等内容时，会自动提示风险（示例画面）</figcaption></figure>
+</div></section>
+
+<section class="sec alt"><div class="wrap">
+<h2>先确认是真人，再开始聊天</h2>
+<p class="sub">日本法律规定，网络异性介绍服务必须确认用户年满 18 岁。HeartLink 还多做了几步。</p>
+<ul class="cards">
+<li><a href="/trust"><b>证件和本人自拍都要核对</b><span>审核员比对证件照片和自拍。证件图像单独加密，审核结束后 {{idDays}} 天内删除。</span></a></li>
+<li><a href="/trust"><b>每张照片都经过人工审核</b><span>网图、合照、带联系方式的图片不会通过。照片里的拍摄地点信息会自动删除。</span></a></li>
+<li><a href="/trust"><b>可以避开同事和熟人</b><span>可以指定不让哪些公司的人看到你，也可以只让自己喜欢的人看到你。</span></a></li>
+<li><a href="/trust"><b>举报 24 小时内处理</b><span>处理结果会通知举报人。诈骗、隐瞒已婚、未满 18 岁的账号直接停用。</span></a></li>
+</ul>
+</div></section>
+
+<section class="sec"><div class="wrap two top">
+<div>
+<h2>没时间慢慢找，就请红娘帮忙</h2>
+<p class="sub">中文沟通。红娘先和你一对一访谈，再从完成年龄确认的会员里挑人，写明推荐理由。双方都同意见面，才算一次推荐。</p>
+<ul>
+<li>第一次咨询免费，视频或线下约 30 分钟</li>
+<li>每月 {{mm.quota}} 次有效推荐，包含 VIP 权益</li>
+<li>签约前先看书面说明，8 天内可以无条件解约</li>
+</ul>
+<p><a class="btn o" href="/matchmaker">了解红娘服务</a></p>
+</div>
+<div>
+<h2>价格写在明处</h2>
+{{if billing}}<p class="sub">免费会员也能配对和聊天，付费只是多一些次数和筛选。</p>
+<ul><li>免费会员：0 日元</li><li>VIP：{{price.VIP}} 日元／月</li><li>SVIP：{{price.SVIP}} 日元／月</li><li>红娘服务：{{price.MM}} 日元／月</li></ul>
+<p>价格都含税，随时可以取消自动续费。</p>{{else}}<p class="sub">现在是内测期间，VIP 权益对所有会员免费开放，不用填写付款信息。开始收费前会提前通知，不会自动扣款。</p>{{end}}
+<p><a href="/pricing">查看价格和权益对比</a></p>
+</div>
+</div></section>
+
+<section class="sec alt"><div class="wrap">
+<h2>开放地区</h2>
+<p class="sub">现在可以在{{prefs}}注册。其他地区可以登记候补，开放时会通知你。</p>
+{{block areas}}
+</div></section>
+
+<section class="sec"><div class="wrap">
+<h2>在日本恋爱结婚，这些事先了解</h2>
+<p class="sub">手续和法律内容都对照官方资料写成，并注明出处和核对日期。</p>
+{{block articles 4}}
+<p style="margin-top:20px"><a href="/articles">查看全部文章</a></p>
+</div></section>
+
+<section class="sec alt"><div class="wrap">
+<h2>常见问题</h2>
+<details class="q"><summary>一定要付费才能聊天吗？</summary><p>不用。互相喜欢之后，免费会员也可以发消息。付费会员主要是多一些推荐、筛选条件和展示机会。</p></details>
+<details class="q"><summary>为什么要上传证件？会给别人看到吗？</summary><p>日本法律要求确认用户年满 18 岁。证件只有审核员能看，其他会员看不到，审核结束后 {{idDays}} 天内删除图像。</p></details>
+<details class="q"><summary>不是中国籍可以注册吗？</summary><p>可以。HeartLink 面向居住在日本、用中文交流的单身人士，不限国籍，已经归化日本的华人也可以注册。</p></details>
+<p style="margin-top:20px"><a href="/faq">查看全部问题</a></p>
+</div></section>
+
+<section class="end" style="margin-top:0"><div class="wrap"><h2>认真找，从真实资料开始</h2><p>注册免费。未满 18 岁禁止使用。</p><a class="btn" href="{{join}}">免费注册</a></div></section>

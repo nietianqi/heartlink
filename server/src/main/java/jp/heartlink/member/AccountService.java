@@ -3,6 +3,7 @@ package jp.heartlink.member;
 import jp.heartlink.auth.*;
 import jp.heartlink.common.*;
 import jp.heartlink.notify.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -11,6 +12,9 @@ import java.util.*;
 /** 注销与撤回、配对解除、申诉。 */
 @Component
 public class AccountService {
+    /** 会员注销、被封禁，或屏蔽了 otherId：和对方不能再继续接触。why 只写进红娘的服务记录。 */
+    public record Unreachable(long userId, Long otherId, String why) {}
+
     private final Db db;
     private final AppClock clock;
     private final Notifier notifier;
@@ -19,9 +23,10 @@ public class AccountService {
     private final Storage storage;
     private final PhotoController photos;
     private final Cards cards;
+    private final ApplicationEventPublisher bus;
 
-    public AccountService(Db db, AppClock clock, Notifier notifier, Sessions sessions, Realtime realtime, Storage storage, PhotoController photos, Cards cards) {
-        this.db = db; this.clock = clock; this.notifier = notifier; this.sessions = sessions; this.realtime = realtime; this.storage = storage; this.photos = photos; this.cards = cards;
+    public AccountService(Db db, AppClock clock, Notifier notifier, Sessions sessions, Realtime realtime, Storage storage, PhotoController photos, Cards cards, ApplicationEventPublisher bus) {
+        this.db = db; this.clock = clock; this.notifier = notifier; this.sessions = sessions; this.realtime = realtime; this.storage = storage; this.photos = photos; this.cards = cards; this.bus = bus;
     }
 
     public Map<String, Object> deleteBlockers(long id) {
@@ -40,7 +45,7 @@ public class AccountService {
         db.run(() -> {
             // MySQL 按从左到右的顺序赋值，要先记下原状态
             db.exec("update users set status_before_delete=status, status='pending_delete', delete_requested_at=?, delete_reasons=? where id=?", now, Json.str(reasons), me.id());
-            db.exec("update mm_recs set status='canceled' where (client_id=? or target_id=?) and status in ('wait_a','wait_b')", me.id(), me.id());
+            bus.publishEvent(new Unreachable(me.id(), null, "申请注销账号"));
             notifier.send(me.id(), "delete_requested", "/", "date", (now.getMonthValue()) + " 月 " + now.plusDays(7).getDayOfMonth() + " 日");
         });
         sessions.closeAll(me.id());
@@ -56,7 +61,7 @@ public class AccountService {
     public int purgeDue() {
         LocalDateTime now = clock.now();
         List<Row> due = db.list("select * from users where status='pending_delete' and delete_requested_at<=?", now.minusDays(7));
-        for (Row u : due) {
+        return Db.each("删除到期注销的账号", due, u -> {
             long id = u.lng("id");
             List<String> photoKeys = db.list("select file_key k from photos where user_id=?", id).stream().map(r -> r.str("k")).toList();
             List<Row> ids = db.list("select front_key, selfie_key from age_checks where user_id=? and images_deleted_at is null", id);
@@ -71,8 +76,7 @@ public class AccountService {
             });
             photoKeys.forEach(photos::purgeFiles);
             for (Row r : ids) { storage.delete(Storage.Bucket.IDS, r.str("frontKey")); storage.delete(Storage.Bucket.IDS, r.str("selfieKey")); }
-        }
-        return due.size();
+        });
     }
 
     /** 解除配对：会话从双方列表中移除。by 为空表示系统操作。 */

@@ -1,6 +1,7 @@
 // HeartLink Service Worker：离线外壳、静态资源缓存、推送通知。接口和照片从不缓存。
-const V = 'hl-1';
-const SHELL = ['/', '/offline.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png'];
+const V = 'hl-2';
+const APP = '/index.html'; // App 外壳。首页在没登录时是给搜索引擎和新访客看的介绍页，不能当外壳用
+const SHELL = [APP, '/offline.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)));
@@ -14,11 +15,11 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.pathname === '/ws') return;
   if (e.request.mode === 'navigate') {
-    // 页面：优先网络；断网时先用缓存的外壳，再不行显示离线页
+    // 页面：优先网络；断网时 App 页面用缓存的外壳，再不行显示离线页
     e.respondWith(fetch(e.request).then((r) => {
-      if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(V).then((x) => x.put('/', c))); }
+      if (r.ok && r.headers.get('X-Shell')) { const c = r.clone(); e.waitUntil(caches.open(V).then((x) => x.put(APP, c))); }
       return r;
-    }).catch(async () => (await caches.match('/')) || (await caches.match('/offline.html'))));
+    }).catch(async () => (await caches.match(APP)) || (await caches.match('/offline.html'))));
     return;
   }
   if (u.pathname.startsWith('/assets/') || u.pathname.startsWith('/icons/')) {

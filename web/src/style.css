@@ -160,6 +160,8 @@ a.li:hover,button.li:hover{background:var(--soft);text-decoration:none}
 .th .l2{display:flex;gap:8px;align-items:center}.th .l2 .mu{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .un{background:var(--like);color:#fff;border-radius:10px;font-size:11px;font-weight:700;padding:0 6px;line-height:19px;min-width:19px;text-align:center;flex:none}
 .thw{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.thw>.th{flex:0 0 100%;min-width:0;scroll-snap-align:start}.thw>button{flex:0 0 84px;border-left:3px solid #fff;background:var(--bad) padding-box;color:#fff;font-weight:700;scroll-snap-align:end;text-align:center}
+/* 触屏左滑出现“删除”；用鼠标时移到会话上出现 */
+@media(hover:hover){.thw{position:relative;overflow:hidden}.thw>button{position:absolute;right:12px;bottom:9px;border:0;border-radius:8px;padding:3px 11px;font-size:12px;opacity:0;transition:opacity .15s}.thw:hover>button,.thw>button:focus-visible{opacity:1}}
 .chat{display:flex;flex-direction:column;height:100dvh;width:100%;max-width:720px;margin:0 auto}
 .msgs{flex:1;overflow-y:auto;padding:12px 14px;overscroll-behavior:contain;display:flex;flex-direction:column}
 .bub{max-width:min(76%,460px);padding:9px 13px;border-radius:17px;line-height:1.55;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start;background:#F1F4F3;border-top-left-radius:4px}

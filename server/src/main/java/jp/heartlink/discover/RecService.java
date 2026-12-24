@@ -60,7 +60,8 @@ public class RecService {
 
     public void ensure(long userId) {
         db.run(() -> {
-            Row me = db.one(ME + " for update", userId);
+            // 只锁资料行：写入 recs 时要用到对方的 users 行，锁自己的 users 行会和同时在生成推荐的对方互相等待
+            Row me = db.one(ME + " for update of p", userId);
             if (me == null || !me.str("profileStatus").equals("approved") || !me.str("status").equals("open")) return;
             Plans.Tier t = plans.of(userId);
             LocalDate day = clock.appDay();

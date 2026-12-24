@@ -74,7 +74,7 @@ function Review({ id, done }: { id: number; done: () => Promise<void> }) {
           <h3 style={{ marginBottom: 4 }}>自动检测</h3>
           {Object.entries(CHECK).filter(([k]) => d.checks[k]).map(([k, l]) => { const v = d.checks[k]; return <div className="kv" key={k}><b>{l}</b><span>{v === 'pass' ? (k === 'metadata' ? '已删除' : '没有发现问题') : v === 'manual' ? '没有自动检测，请人工确认是本人、看得清脸' : k === 'duplicate' ? <>与其他账号的照片相同{d.checks.duplicateOf && <>（<Link to={'/members?q=' + d.checks.duplicateOf}>{d.checks.duplicateOf}</Link>）</>}</> : '发现可疑内容，请仔细看'}</span><Tag c={v === 'pass' ? 'g' : 'a'}>{v === 'pass' ? '通过' : '人工看'}</Tag></div>; })}
           <h3 style={{ margin: '16px 0 8px' }}>驳回原因 <span className="mu" style={{ fontWeight: 400 }}>会显示给会员</span></h3>
-          <div ref={box}><Chips items={Object.entries(dict.rejectReason).filter(([k]) => photo || !['unclear', 'others', 'nude'].includes(k)).map(([k, v]) => [k, !photo && k === 'not_self' ? '不是本人的真实资料' : v])} multi value={reasons} onChange={setR} /></div>
+          <div ref={box}><Chips items={[...d.reasons.map((x: string) => [x, x]), ['other', '其他']]} multi value={reasons} onChange={setR} /></div>
           {(reasons.length > 0) && <input className="inp" style={{ marginTop: 8 }} maxLength={300} value={note} onChange={(e) => setN(e.target.value)} placeholder={reasons.includes('other') ? '请写明原因（必填）' : '补充说明（选填，会显示给会员）'} aria-label="补充说明" />}
           <div className="acts l"><button className="btn pri" disabled={b} onClick={() => decide('approve')}>通过<span className="key">A</span></button><button className="btn dan" disabled={b} onClick={() => decide('reject')}>驳回<span className="key">R</span></button><button className="btn sec" style={{ color: 'var(--bad)' }} disabled={b} onClick={() => decide('reject_restrict')}>驳回并限制账号</button></div>
           {d.history.length > 0 && <><h3 style={{ margin: '18px 0 4px' }}>以前的审核</h3>{d.history.map((h: any, i: number) => <div className="kv" key={i}><b>{md(h.decidedAt)}</b><span>{h.kind === 'photo' ? '照片' : '资料'} {h.reasons?.length ? '：' + h.reasons.map((r: string) => label('rejectReason', r)).join('、') : ''} {h.note}</span><St m={PSTAT} v={h.status} /></div>)}</>}
@@ -118,7 +118,7 @@ function AgeCheck({ id, done }: { id: number; done: () => Promise<void> }) {
           <div className="acts l"><button className="btn pri" disabled={b || blocked} onClick={approve}>通过<span className="key">A</span></button><button className="btn sec" disabled={b || blocked} onClick={() => setAsk('resubmit')}>需补件<span className="key">R</span></button><button className="btn dan" disabled={b || blocked} onClick={() => (ok ? setAsk('fail') : toast('请先填写证件上的出生日期和证件号码'))}>未通过</button></div>
         </div>
       </div>
-      {ask === 'resubmit' && <Ask title="请会员补拍" label="哪里需要补拍（会显示给会员）" yes="发送" placeholder="例如：证件右上角反光，看不清出生日期" onYes={(v) => send('resubmit', v)} onClose={() => setAsk(null)} max={300} />}
+      {ask === 'resubmit' && <Ask title="请会员补拍" label="哪里需要补拍（会显示给会员）" yes="发送" picks={d.reasons} placeholder="点上面的常用原因，或自己写，例如：证件右上角反光，看不清出生日期" onYes={(v) => send('resubmit', v)} onClose={() => setAsk(null)} max={300} />}
       {ask === 'fail' && <Ask title="年龄确认未通过" danger text="会停用账号，并禁止这张证件再次使用。只在未满 18 岁、冒用他人证件或伪造证件时使用。" label="原因（内部记录）" yes="停用账号" onYes={(v) => send('fail', v)} onClose={() => setAsk(null)} max={300} />}
     </Card>
   );

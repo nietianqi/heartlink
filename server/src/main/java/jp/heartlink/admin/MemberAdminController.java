@@ -84,7 +84,7 @@ public class MemberAdminController {
         }
         String from = " from users u left join profiles p on p.user_id=u.id" + w;
         long total = db.num("select count(*)" + from, a.toArray());
-        a.add(page * 50);
+        a.add(Math.max(0, page) * 50);
         List<Row> l = db.list("select u.id,u.member_no,p.nickname,u.gender,u.birth_date,u.pref,u.city,u.status,u.profile_status,u.age_status,u.verified_at,u.restrict_level,u.restrict_until,u.paused,u.created_at,u.last_active_at" + from + " order by u.id desc limit 50 offset ?", a.toArray());
         l.forEach(r -> r.with("age", r.has("birthDate") ? AppClock.age(r.date("birthDate"), clock.today()) : null).without("birthDate"));
         return Json.map("total", total, "items", l);

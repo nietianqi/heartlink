@@ -35,7 +35,7 @@ public class PhotoController {
     @PostMapping
     public Map<String, Object> upload(Member me, @RequestParam("file") MultipartFile file) {
         reviews.checkRejects(me.id(), "photo");
-        ApiException.check(db.num("select count(*) from photos where user_id=?", me.id()) < 6, "最多上传 6 张照片");
+        room(me.id());
         BufferedImage im = Images.decode(bytes(file));
         ApiException.check(Math.min(im.getWidth(), im.getHeight()) >= 400, "照片太小，请换一张更清晰的（短边至少 400 像素）");
         String hash = Images.phash(im);
@@ -47,6 +47,7 @@ public class PhotoController {
         Map<String, Object> checks = Json.map("face", "manual", "duplicate", dup == null ? "pass" : "hit", "duplicateOf", dup == null ? null : dup.str("memberNo"), "qr", qr ? "hit" : "pass", "metadata", "pass");
         long id = db.tx(() -> {
             db.one("select id from users where id=? for update", me.id());
+            room(me.id()); // 同时上传几张时，拿到锁后再数一次
             int pos = (int) db.num("select coalesce(max(pos)+1,0) from photos where user_id=?", me.id());
             long pid = db.insert("insert into photos(user_id,pos,status,file_key,phash,width,height,checks,reasons,created_at) values(?,?,?,?,?,?,?,?,?,?)",
                 me.id(), pos, qr ? "rejected" : "pending", key, hash, full.getWidth(), full.getHeight(), Json.str(checks), qr ? "[\"contact\"]" : "[]", clock.now());
@@ -57,6 +58,8 @@ public class PhotoController {
         });
         return db.one("select id,pos,status,reasons,note from photos where id=?", id);
     }
+
+    private void room(long userId) { ApiException.check(db.num("select count(*) from photos where user_id=?", userId) < 6, "最多上传 6 张照片"); }
 
     /** 加水印并保存 4 种尺寸，返回文件编号。 */
     public String store(long userId, BufferedImage im) {
@@ -90,6 +93,7 @@ public class PhotoController {
     @PutMapping("/order")
     public Map<String, Object> order(Member me, @RequestBody Body b) {
         List<?> ids = b.get("ids") instanceof List<?> l ? l : List.of();
+        ApiException.check(ids.size() <= 6 && ids.stream().allMatch(Number.class::isInstance), "照片顺序无效");
         db.run(() -> { int i = 0; for (Object o : ids) db.exec("update photos set pos=? where id=? and user_id=?", i++, ((Number) o).longValue(), me.id()); });
         return Json.map("ok", true);
     }

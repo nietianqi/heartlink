@@ -4,12 +4,13 @@ import { api, ApiError } from '../api';
 import { useApp } from '../ctx';
 import { dict } from '../dict';
 import { mdhm, ymd } from '../format';
+import { installed } from '../pwa';
 import { Chips, Confirm, Empty, Field, Head, Ico, Range, useBusy } from '../ui';
 import { PhotoGrid } from './photos';
 
 const T = {
-  zh: { h: ['在日华人', '认真找结婚对象'], sub: '只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身人士', sms: '用手机号注册／登录', email: '用邮箱注册／登录', agree: '继续即表示同意', terms: '《利用规约》', and: '', privacy: '《隐私政策》', law: '特定商取引法表记', safe: '安全指南' },
-  ja: { h: ['日本で暮らす中国人の', '真剣な婚活'], sub: '日本に住む18歳以上の独身の方で、恋愛・結婚を目的とする方だけのサービスです', sms: '電話番号で登録／ログイン', email: 'メールで登録／ログイン', agree: '続けると、', terms: '利用規約', and: 'と', privacy: 'プライバシーポリシーに同意したものとみなします', law: '特定商取引法に基づく表記', safe: '安全ガイド' },
+  zh: { h: ['在日华人', '认真找结婚对象'], sub: '只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身人士', sms: '用手机号注册／登录', email: '用邮箱注册／登录', agree: '继续即表示同意', terms: '《利用规约》', and: '', privacy: '《隐私政策》', law: '特定商取引法表记', safe: '安全指南', more: '使用流程' },
+  ja: { h: ['日本で暮らす中国人の', '真剣な婚活'], sub: '日本に住む18歳以上の独身の方で、恋愛・結婚を目的とする方だけのサービスです', sms: '電話番号で登録／ログイン', email: 'メールで登録／ログイン', agree: '続けると、', terms: '利用規約', and: 'と', privacy: 'プライバシーポリシーに同意したものとみなします', law: '特定商取引法に基づく表記', safe: '安全ガイド', more: '使い方' },
 };
 const JA_POINTS = [['本人確認', 'メッセージの前に身分証で年齢を確認し、プロフィールは担当者が審査します'], ['近くの人をご紹介', '地域・年齢・結婚の希望に合わせておすすめします'], ['仲人のサポート', 'ご希望の方には、仲人がお相手選びとお見合いの調整をお手伝いします']];
 
@@ -37,7 +38,7 @@ export function Welcome() {
       <div className="stack" style={{ padding: '0 22px 26px' }}>
         <Link className="btn pri" to="/login/sms" state={loc.state}>{t.sms}</Link>
         <Link className="btn sec" to="/login/email" state={loc.state}>{t.email}</Link>
-        <p className="mu xs c">{t.agree}<Link to="/terms">{t.terms}</Link>{t.and}<Link to="/privacy">{t.privacy}</Link><br /><Link to="/law">{t.law}</Link>　<Link to="/guide">{t.safe}</Link></p>
+        <p className="mu xs c">{t.agree}<Link to="/terms">{t.terms}</Link>{t.and}<Link to="/privacy">{t.privacy}</Link><br /><Link to="/law">{t.law}</Link>　<Link to="/guide">{t.safe}</Link>　<a href={l === 'ja' ? '/ja/how-it-works' : '/how-it-works'}>{t.more}</a></p>
       </div>
     </div>
   );
@@ -73,7 +74,7 @@ export function Login() {
   const verify = (c: string) => run(async () => {
     setErr('');
     try {
-      const r = await api.post('/auth/verify', { channel: sms ? 'sms' : 'email', target, code: c });
+      const r = await api.post('/auth/verify', { channel: sms ? 'sms' : 'email', target, code: c, from: sessionStorage.getItem('hl_from') });
       await reload();
       if (r.state === 'open') toast('登录成功');
       nav((loc.state as any)?.next ?? '/', { replace: true });
@@ -81,7 +82,7 @@ export function Login() {
   });
   if (!sent) return (
     <div className="col">
-      <Head title={sms ? '手机号注册／登录' : '邮箱注册／登录'} back="/" />
+      <Head title={sms ? '手机号注册／登录' : '邮箱注册／登录'} back={installed() ? '/' : () => location.assign('/')} />
       <form className="pad" style={{ paddingTop: 26 }} onSubmit={(e) => { e.preventDefault(); send(); }}>
         <Field label={sms ? '手机号' : '邮箱'} htmlFor="t" err={err} hint={sms ? '日本手机号，也支持 +86' : undefined}>
           <input id="t" key={channel} className={'inp' + (err ? ' err' : '')} autoFocus type={sms ? 'tel' : 'email'} autoComplete={sms ? 'tel' : 'email'} placeholder={sms ? '090-1234-5678' : 'name@example.com'} value={target} onChange={(e) => setTarget(e.target.value)} />

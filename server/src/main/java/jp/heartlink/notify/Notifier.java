@@ -37,6 +37,8 @@ public class Notifier {
         TPL.put("mm_agreed", t("双方都愿意见面", "对方也愿意见面，红娘会和你协调时间和地点。", "ip", "mm"));
         TPL.put("mm_meet", t("见面已安排", "{time} 在{place}见面。首次见面请约在公共场所，不要借钱或转账。", "ipe", "mm"));
         TPL.put("mm_remind", t("明天见面", "明天 {time} 在{place}见面。首次见面请约在公共场所，不要借钱或转账。", "ip", "mm"));
+        TPL.put("mm_canceled", t("见面取消", "对方目前不方便继续，这次见面已取消。红娘会和你联系，接着为你找。", "ipe", "mm"));
+        TPL.put("mm_unpaid", t("红娘服务已暂停", "这个月的费用没有扣款成功，红娘服务已暂停。请在“红娘”页补交，付款后立即恢复，合同期会顺延。", "ipe", "mm"));
         TPL.put("mm_consult", t("红娘咨询已确认", "{staff}已确认你的预约：{time}。{info}", "ipe", "mm"));
         TPL.put("mm_offer", t("红娘服务合同", "红娘已发来概要书面和合同书面，请查看并确认。", "ipe", "mm"));
         TPL.put("mm_contract_end", t("红娘服务合同", "{text}", "ie", "mm"));
@@ -48,6 +50,7 @@ public class Notifier {
         TPL.put("safety_tip", t("见面安全提示", "准备见面时，请约在人多的公共场所，告诉朋友行程，不要借钱、转账或投资。", "ip", "safety"));
         TPL.put("renew_reminder", t("自动续费提醒", "你的 {plan} 将于 {date}自动续费 {amount} 日元，可在会员管理中取消。", "ipe", "account"));
         TPL.put("pay_failed", t("续费扣款失败", "续费扣款失败，请在 {date}前更新付款方式，否则会员权益将停止。", "ipe", "account"));
+        TPL.put("pay_closed", t("付款没有完成", "订单 {no} 没有付款成功，也没有扣款。需要的话请重新购买。", "ip", "account"));
         TPL.put("sub_ended", t("会员已到期", "你的 {plan} 已到期，已有的配对和聊天记录会保留。", "ip", "account"));
         TPL.put("receipt", t("付款收据", "{text}", "ie", "account"));
         TPL.put("refunded", t("退款已处理", "订单 {no} 已退款 {amount} 日元，将按原付款方式退回。", "ie", "account"));

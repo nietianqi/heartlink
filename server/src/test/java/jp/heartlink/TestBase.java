@@ -1,6 +1,7 @@
 package jp.heartlink;
 
 import jp.heartlink.auth.Otp;
+import jp.heartlink.billing.FakeStripe;
 import jp.heartlink.common.*;
 import jp.heartlink.jobs.Jobs;
 import jp.heartlink.member.PhotoController;
@@ -29,6 +30,7 @@ abstract class TestBase {
     static { if (System.getProperty("os.name").startsWith("Windows")) System.setProperty("jdk.net.unixdomain.tmpdir", new File("target").getAbsolutePath()); }
 
     @TestConfiguration static class Conf {
+        @Bean @Primary FakeStripe fakeStripe(Db db, AppProps p) { return new FakeStripe(db, p); }
         @Bean FlywayMigrationStrategy fresh() { return f -> { f.clean(); f.migrate(); }; }
     }
 
@@ -41,6 +43,7 @@ abstract class TestBase {
     @Autowired Otp otp;
     @Autowired Jobs jobs;
     @Autowired PhotoController photos;
+    @Autowired FakeStripe stripe;
     private int seq;
     static byte[] jpg;
 
@@ -51,6 +54,7 @@ abstract class TestBase {
             if (db.exists("select 1 from " + t)) db.run(() -> { db.exec("set foreign_key_checks=0"); db.exec("delete from " + t); db.exec("set foreign_key_checks=1"); });
         }
         cfg.reload();
+        stripe.reset();
         clock.setFixed(T0);
         seq = 0;
         if (jpg == null) jpg = Images.jpeg(Seed.portrait(true, 1), 0.8);
@@ -200,4 +204,19 @@ abstract class TestBase {
     }
     void setEmail(Http h) { db.exec("update users set email_enc=?, email_hash=? where id=?", crypto.enc("u" + h.id + "@example.com"), otp.hash("email", "u" + h.id + "@example.com"), h.id); }
     void days(int n) { clock.advance(Duration.ofDays(n)); }
+
+    /** 咨询 → 签约付款，返回合同编号。 */
+    long contract(Http client, Http mm) {
+        billing(true);
+        client.post("/api/mm/consults", "slotAt", clock.today().plusDays(1) + "T14:00", "mode", "video", "message", "想了解服务").ok();
+        long consult = mm.get("/admin-api/mm/consults").ok().num("0.id");
+        mm.post("/admin-api/mm/consults/" + consult + "/confirm", "info", "https://meet.example.com/abc").ok();
+        mm.post("/admin-api/mm/consults/" + consult + "/done", "note", "已说明费用和解约规则").ok();
+        long c = mm.post("/admin-api/mm/contracts", "userId", client.id, "months", 3).ok().num("id");
+        card(client, "4242");
+        org.junit.jupiter.api.Assertions.assertEquals(409, client.post("/api/checkout/preview", "item", "MM", "contractId", c).status(), "没确认概要书面不能付款");
+        client.post("/api/mm/contracts/" + c + "/accept", "electronic", true, "outline", true).ok();
+        org.junit.jupiter.api.Assertions.assertEquals("paid", buy(client, "MM", "contractId", c).ok().at("status"));
+        return c;
+    }
 }

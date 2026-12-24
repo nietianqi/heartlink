@@ -66,6 +66,20 @@ export function CheckoutPage() {
     await reload();
     setDone(r);
   };
+  // 付款请求没有得到回复时，每 5 秒确认一次结果，最多 3 分钟；之后由服务器继续确认并发通知
+  useEffect(() => {
+    if (done?.status !== 'pending') return;
+    let n = 0;
+    const t = setInterval(async () => {
+      if (++n > 36) { clearInterval(t); return; }
+      const r = await api.post('/checkout/confirm', { orderId: done.orderId }).catch(() => null);
+      if (!r || r.status === 'pending' && !r.clientSecret) return;
+      clearInterval(t);
+      if (r.status === 'failed') setDone(null);
+      await finish(r).catch((e) => setBad((e as Error).message));
+    }, 5000);
+    return () => clearInterval(t);
+  }, [done]); // eslint-disable-line
   const pay = () => run(async () => {
     setBad('');
     try { await finish(await api.post('/checkout/pay', { item, qty: item === 'SUPER' ? qty : undefined, contractId, amount: q.amount, agree, requestKey: key.current })); }

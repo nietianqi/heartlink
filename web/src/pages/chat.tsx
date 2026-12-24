@@ -23,7 +23,7 @@ export function ChatPage() {
 const who = (t: any) => (t.kind === 'match' ? t.peer?.name ?? '会员' : t.kind === 'mm' ? 'HeartLink 红娘' + (t.staff ? ' · ' + t.staff : '') : 'HeartLink 客服');
 
 function List({ cur }: { cur?: number }) {
-  const { me, on, toast, fail } = useApp(), [d, load, err] = useLoad(() => api.get('/threads')), nav = useNavigate(), [guide, setGuide] = useState(false);
+  const { me, on, toast, fail } = useApp(), [d, load, err] = useLoad(() => api.get('/threads')), nav = useNavigate(), [guide, setGuide] = useState(false), [ask, setAsk] = useState<any>(null);
   useEffect(() => on((e) => { if (['msg', 'read', 'threads', 'open'].includes(e.t)) load(); }), [on]); // eslint-disable-line
   if (err) return <Err e={err} retry={load} />;
   if (!d) return <Loading />;
@@ -38,9 +38,10 @@ function List({ cur }: { cur?: number }) {
             {t.kind === 'match' ? <Avatar id={t.peer.photos[0]} size={52} /> : <Avatar mm size={52} />}
             <div className="bd"><div className="l1"><b>{who(t)}</b>{t.kind !== 'match' && <span className="st g">{t.kind === 'mm' ? '红娘' : '客服'}</span>}<span className="mu">{when(t.at)}</span></div><div className="l2"><span className="mu">{t.preview ?? (t.kind === 'match' ? '配对成功，发个消息打招呼吧' : '有问题可以在这里问')}</span>{t.unread > 0 && cur !== t.id && <span className="un" aria-label={t.unread + ' 条未读'}>{t.unread}</span>}</div></div>
           </Link>
-          <button onClick={() => del(t.id)} aria-label={'删除与' + who(t) + '的对话'}>删除</button>
+          <button onClick={() => setAsk(t)} aria-label={'删除与' + who(t) + '的对话'}>删除</button>
         </div>
       ))}
+      {ask && <Confirm title={`删除和${who(ask)}的对话？`} text="只从你这边删除，对方那边不受影响。以前的消息不会再显示，收到新消息时对话会重新出现。" yes="删除" danger onClose={() => setAsk(null)} onYes={async () => { await del(ask.id); setAsk(null); }} />}
     </div>
   );
 }

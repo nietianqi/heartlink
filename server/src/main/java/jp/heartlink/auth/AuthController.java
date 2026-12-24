@@ -3,6 +3,7 @@ package jp.heartlink.auth;
 import jakarta.servlet.http.*;
 import jp.heartlink.common.*;
 import jp.heartlink.member.Waitlist;
+import jp.heartlink.site.Site;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -19,9 +20,10 @@ public class AuthController {
     private final Sessions sessions;
     private final Waitlist waitlist;
     private final Events events;
+    private final Site site;
 
-    public AuthController(Db db, AppClock clock, Crypto crypto, Otp otp, Sessions sessions, Waitlist waitlist, Events events) {
-        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.sessions = sessions; this.waitlist = waitlist; this.events = events;
+    public AuthController(Db db, AppClock clock, Crypto crypto, Otp otp, Sessions sessions, Waitlist waitlist, Events events, Site site) {
+        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.sessions = sessions; this.waitlist = waitlist; this.events = events; this.site = site;
     }
 
     @Open @PostMapping("/otp")
@@ -60,7 +62,7 @@ public class AuthController {
             Crypto.hex(8), crypto.enc(t), h, now, now);
         db.exec("update users set member_no=? where id=?", "M-" + (10000 + id), id);
         sessions.open(id, "full", dev, s);
-        events.log("otp_verified", id, null, "channel", ch);
+        events.log("otp_verified", id, null, "channel", ch, "from", site.origin(b.text("from", "来源页面", 120, false)));
         return Json.map("state", "new");
     }
 

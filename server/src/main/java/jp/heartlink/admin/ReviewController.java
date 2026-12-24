@@ -52,7 +52,7 @@ public class ReviewController {
     public Object one(@PathVariable long id) {
         Row r = db.one("select r.*," + USER + ",p.nickname,p.occupation,p.bio,p.ideal_note,p.hometown from reviews r join users u on u.id=r.user_id join profiles p on p.user_id=u.id where r.id=?", id);
         if (r == null) throw ApiException.notFound();
-        return Json.map("id", id, "kind", r.str("kind"), "status", r.str("status"), "photoId", r.get("photoId"), "payload", r.get("payload"), "checks", r.get("checks"), "at", r.time("createdAt"), "user", user(r),
+        return Json.map("id", id, "kind", r.str("kind"), "status", r.str("status"), "photoId", r.get("photoId"), "payload", r.get("payload"), "checks", r.get("checks"), "at", r.time("createdAt"), "user", user(r), "reasons", cfg.strings("rejects." + r.str("kind")),
             "before", Json.map("nickname", r.get("nickname"), "occupation", r.get("occupation"), "bio", r.get("bio"), "idealNote", r.get("idealNote"), "hometown", r.get("hometown")),
             "photos", db.list("select id,status from photos where user_id=? order by pos,id", r.lng("userId")),
             "history", db.list("select kind,status,reasons,note,decided_at from reviews where user_id=? and status in ('approved','rejected','rejected_restrict') order by id desc limit 10", r.lng("userId")));
@@ -72,7 +72,8 @@ public class ReviewController {
         String note = b.text("note", "说明", 300, false);
         LocalDateTime now = clock.now();
         if (!action.equals("approve")) {
-            ApiException.check(!reasons.isEmpty() && reasons.stream().allMatch(x -> Dict.has("rejectReason", x)), "请选择驳回原因");
+            Row k = db.one("select kind from reviews where id=?", id);
+            ApiException.check(k != null && !reasons.isEmpty() && reasons.stream().allMatch(x -> x.equals("other") || cfg.strings("rejects." + k.str("kind")).contains(x)), "请选择驳回原因");
             ApiException.check(!reasons.contains("other") || note != null, "选“其他”时须填写说明");
         }
         db.run(() -> {
@@ -82,7 +83,7 @@ public class ReviewController {
             long uid = r.lng("userId");
             boolean photo = r.str("kind").equals("photo"), ok = action.equals("approve");
             db.exec("update reviews set status=?,reasons=?,note=?,decided_at=?,decided_by=? where id=?", ok ? "approved" : action.equals("reject") ? "rejected" : "rejected_restrict", Json.str(reasons), note, now, s.id(), id);
-            String why = String.join("、", reasons.stream().filter(x -> !x.equals("other")).map(x -> Dict.label("rejectReason", x)).toList()) + (note == null ? "" : (reasons.size() > 1 || !reasons.contains("other") ? "；" : "") + note);
+            String why = String.join("、", reasons.stream().filter(x -> !x.equals("other")).toList()) + (note == null ? "" : (reasons.size() > 1 || !reasons.contains("other") ? "；" : "") + note);
             if (photo) {
                 db.exec("update photos set status=?,reasons=?,note=? where id=?", ok ? "approved" : "rejected", Json.str(reasons), note, r.lng("photoId"));
                 if (ok) events.log("photo_approved", uid, null);
@@ -110,7 +111,7 @@ public class ReviewController {
         Row r = db.one("select r.*," + USER + " from age_checks r join users u on u.id=r.user_id where r.id=?", id);
         if (r == null) throw ApiException.notFound();
         audit.log(s, "查看证件", r.str("memberNo"), "check", id);
-        return Json.map("id", id, "docType", r.str("docType"), "attempt", r.i("attempt"), "supervisor", r.bool("needsSupervisor"), "status", r.str("status"), "at", r.time("createdAt"), "user", user(r), "declaredBirth", r.date("birthDate"), "images", !r.has("imagesDeletedAt"),
+        return Json.map("id", id, "docType", r.str("docType"), "attempt", r.i("attempt"), "supervisor", r.bool("needsSupervisor"), "status", r.str("status"), "at", r.time("createdAt"), "user", user(r), "declaredBirth", r.date("birthDate"), "images", !r.has("imagesDeletedAt"), "reasons", cfg.strings("rejects.age"),
             "photos", db.list("select id,status from photos where user_id=? order by pos,id", r.lng("userId")));
     }
 

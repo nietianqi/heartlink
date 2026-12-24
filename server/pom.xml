@@ -36,8 +36,8 @@
     <finalName>heartlink-server</finalName>
     <resources>
       <resource><directory>src/main/resources</directory></resource>
-      <!-- 前后端共用的选项字典 -->
-      <resource><directory>../shared</directory><includes><include>dict.json</include></includes></resource>
+      <!-- 前后端共用的选项字典和法务条款 -->
+      <resource><directory>../shared</directory><includes><include>dict.json</include><include>legal.json</include></includes></resource>
     </resources>
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>

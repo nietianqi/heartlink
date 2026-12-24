@@ -14,6 +14,8 @@ public interface PaymentProvider {
     /** 服务商通知：kind 为 paid、failed、canceled。 */
     record Notice(String id, String type, String kind, String orderNo, String subscriptionId, String paymentId, int amount, String failure, LocalDateTime periodEnd) {}
 
+    Result NONE = new Result("none", null, null, null, null);
+
     String name();
     Setup startSetup(long userId, String customerId, String returnUrl);
     /** 还没有完成时返回 null。 */
@@ -22,16 +24,17 @@ public interface PaymentProvider {
     Result payOnce(Card card, int amount, String title, String orderNo);
     /** 本人验证后再查一次结果。 */
     Result check(String paymentId, String subscriptionId);
-    /** 从下一期开始按新价格扣款，本期差价由 payOnce 收取。 */
-    void changePrice(String subscriptionId, String plan, int price);
-    void setAutoRenew(String subscriptionId, boolean on);
+    /** 付款请求没有得到回复时，按订单号查询到底有没有付款；none 表示没有找到。 */
+    Result find(Card card, boolean subscription, String orderNo);
+    /** 一个订阅在本系统里应有的样子。price、plan 从下一期开始生效；periodEnd 是下次扣款时间。 */
+    record Target(String subscriptionId, String methodId, String plan, int price, boolean renew, boolean ended, boolean paused, LocalDateTime periodEnd) {}
+    /** 把服务商那边的订阅调成和 Target 一致。可以重复调用；失败时抛 ApiException，由 Billing 稍后重试。 */
+    void sync(Target t);
+    /** 取消还没有在本系统开通的订阅（本人验证没有完成）。 */
     void cancelNow(String subscriptionId);
-    /** 红娘服务暂停期间停止扣款；恢复时从 nextCharge 起继续按月扣款。 */
-    void pause(String subscriptionId);
-    void unpause(String subscriptionId, LocalDateTime nextCharge);
     /** 更换付款方式后，重试没有扣成功的一期。 */
     Result retry(String subscriptionId, Card card, int amount, String orderNo);
-    /** 服务商自动续费时，查询这一期的扣款结果；none 表示还没有。 */
+    /** 服务商自动续费时，查询这一期的扣款结果；none 表示还没有，canceled 表示订阅在服务商那边已经取消。 */
     Result renewal(String subscriptionId, LocalDateTime periodEnd);
     /** true：由服务商按期扣款；false：由本系统的定时任务扣款。 */
     boolean autoCharges();

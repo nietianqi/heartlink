@@ -33,6 +33,11 @@ public class Cfg {
             "ratio", Json.map("enabled", true, "max", 1.5, "minBase", 50),
             "recs", Json.map("match", 50, "active", 25, "complete", 15, "newcomer", 10, "exposureCap", 50, "skipDays", 30, "likeDays", 30, "rematchDays", 90),
             "review", Json.map("femaleFirst", true, "photoHours", 12, "ageHours", 24, "idImageDays", 30),
+            // 审核时可选的驳回原因，原文显示给会员；“其他”固定存在，不在这里配置
+            "rejects", Json.map(
+                "photo", List.of("不是本人或疑似网图", "看不清脸", "含其他人", "含联系方式或二维码", "裸露或不雅"),
+                "profile", List.of("不是本人的真实资料", "含联系方式", "含广告或推销内容", "用语不雅或有攻击性"),
+                "age", List.of("证件照片模糊、反光或没有拍全", "看不到出生日期", "证件已过期", "手持证件照看不清本人的脸", "证件类型不在可用范围内")),
             "risk", Json.map("hitLimit", 3, "reportLimit", 2, "rules", List.of(
                 rule("invest", "投资推销", "fraud", List.of("投资", "理财", "炒股", "收益", "翻倍", "稳赚", "外汇", "期货", "带你赚", "返利"), List.of()),
                 rule("crypto", "虚拟货币", "fraud", List.of("虚拟货币", "数字货币", "加密货币", "比特币", "以太坊", "USDT", "币圈", "仮想通貨"), List.of()),

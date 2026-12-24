@@ -36,7 +36,7 @@ public class MmController {
         boolean live = java.util.Set.of("cooling", "serving", "paused").contains(c.str("status"));
         return Json.map("id", id, "no", c.str("no"), "status", c.str("status"), "staff", c.str("staffName"), "months", c.i("months"), "monthlyFee", c.i("monthlyFee"), "total", c.i("total"), "special", c.bool("special"),
             "consentAt", c.time("eConsentAt"), "outlineAt", c.time("outlineAt"), "contractAt", c.time("contractAt"), "coolingUntil", c.time("coolingUntil"), "startAt", c.time("startAt"), "endAt", c.time("endAt"),
-            "document", mm.document(c), "settlement", live ? mm.settlement(c) : c.get("settlement"), "canTerminate", live);
+            "document", mm.document(c), "settlement", live ? mm.settlement(c) : c.get("settlement"), "canTerminate", live, "unpaid", mm.unpaid(c));
     }
     /** 同意电子交付，并确认已阅读概要书面。 */
     @PostMapping("/contracts/{id}/accept")

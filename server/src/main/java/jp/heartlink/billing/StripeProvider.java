@@ -12,6 +12,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.model.PaymentMethod;
 import com.stripe.model.Refund;
 import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionItem;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
@@ -70,13 +71,32 @@ public class StripeProvider implements PaymentProvider {
             Subscription s = Subscription.create(Map.of("customer", card.customerId(), "default_payment_method", card.methodId(),
                 "items", List.of(Map.of("price_data", price(cfg.stripeProduct(), price))), "payment_behavior", "allow_incomplete",
                 "metadata", Map.of("order", orderNo, "plan", plan), "expand", List.of("latest_invoice.payments", "latest_invoice.confirmation_secret")), key(orderNo));
-            String pi = payment(s.getLatestInvoiceObject());
-            if ("active".equals(s.getStatus())) return Result.paid(pi, s.getId());
-            Result r = check(pi, s.getId());
+            Result r = first(s);
             if (r.status().equals("failed")) s.cancel();
             return r;
         } catch (CardException e) { return Result.failed(decline(e.getCode())); }
         catch (StripeException e) { throw new ApiException(502, "payment_provider", "支付服务暂时不可用，请稍后再试"); }
+    }
+
+    /** 新订阅第一期的付款结果。 */
+    private Result first(Subscription s) {
+        String pi = payment(s.getLatestInvoiceObject());
+        return switch (s.getStatus()) {
+            case "active", "trialing" -> Result.paid(pi, s.getId());
+            case "canceled", "incomplete_expired" -> Result.failed("付款没有完成，请重试");
+            default -> check(pi, s.getId());
+        };
+    }
+
+    @Override public Result find(Card card, boolean subscription, String orderNo) {
+        return call(() -> {
+            if (subscription) {
+                for (Subscription s : Subscription.list(Map.of("customer", card.customerId(), "status", "all", "limit", 20, "expand", List.of("data.latest_invoice.payments", "data.latest_invoice.confirmation_secret"))).getData())
+                    if (orderNo.equals(s.getMetadata().get("order"))) return first(s);
+            } else for (PaymentIntent p : PaymentIntent.list(Map.of("customer", card.customerId(), "limit", 20)).getData())
+                if (orderNo.equals(p.getMetadata().get("order"))) return of(p, null);
+            return NONE;
+        });
     }
 
     private static String payment(Invoice i) {
@@ -116,23 +136,43 @@ public class StripeProvider implements PaymentProvider {
         };
     }
 
-    @Override public void changePrice(String sub, String plan, int price) {
+    @Override public void sync(Target t) {
         call(() -> {
-            Subscription s = Subscription.retrieve(sub);
-            return s.update(Map.of("items", List.of(Map.of("id", s.getItems().getData().getFirst().getId(), "price_data", price(cfg.stripeProduct(), price))), "proration_behavior", "none", "metadata", Map.of("plan", plan)));
-        });
-    }
-    @Override public void setAutoRenew(String sub, boolean on) { call(() -> Subscription.retrieve(sub).update(Map.of("cancel_at_period_end", !on))); }
-    @Override public void cancelNow(String sub) {
-        call(() -> {
-            Subscription s = Subscription.retrieve(sub);
-            return "canceled".equals(s.getStatus()) ? s : s.cancel();
+            Subscription s = Subscription.retrieve(t.subscriptionId());
+            if (Set.of("canceled", "incomplete_expired").contains(s.getStatus())) return s;
+            if (t.ended()) return s.cancel();
+            Map<String, Object> p = changes(t, s, Instant.now().getEpochSecond());
+            return p.isEmpty() ? s : s.update(p);
         });
     }
 
-    @Override public void pause(String sub) { call(() -> Subscription.retrieve(sub).update(Map.of("pause_collection", Map.of("behavior", "void")))); }
-    @Override public void unpause(String sub, LocalDateTime nextCharge) {
-        call(() -> Subscription.retrieve(sub).update(Map.of("pause_collection", "", "trial_end", nextCharge.atZone(AppClock.JST).toEpochSecond(), "proration_behavior", "none")));
+    /** 只改和目标不一致的项目，重复调用没有副作用。 */
+    static Map<String, Object> changes(Target t, Subscription s, long now) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        SubscriptionItem it = s.getItems().getData().getFirst();
+        if (it.getPrice().getUnitAmount() != t.price()) {
+            p.put("items", List.of(Map.of("id", it.getId(), "price_data", price(it.getPrice().getProduct(), t.price()))));
+            p.put("metadata", Map.of("plan", t.plan()));
+        }
+        if (Boolean.TRUE.equals(s.getCancelAtPeriodEnd()) == t.renew()) p.put("cancel_at_period_end", !t.renew());
+        if (t.methodId() != null && !t.methodId().equals(s.getDefaultPaymentMethod())) p.put("default_payment_method", t.methodId());
+        boolean held = s.getPauseCollection() != null;
+        long end = t.periodEnd().atZone(AppClock.JST).toEpochSecond();
+        if (t.paused()) { if (!held) p.put("pause_collection", Map.of("behavior", "void")); }
+        else {
+            if (held) p.put("pause_collection", "");
+            // 红娘服务暂停过：下次扣款日比 Stripe 记录的晚，顺延到新的日期
+            if (end > now && (held || it.getCurrentPeriodEnd() < end - 86_400)) p.put("trial_end", end);
+        }
+        if (!p.isEmpty()) p.put("proration_behavior", "none");
+        return p;
+    }
+
+    @Override public void cancelNow(String sub) {
+        call(() -> {
+            Subscription s = Subscription.retrieve(sub);
+            return Set.of("canceled", "incomplete_expired").contains(s.getStatus()) ? s : s.cancel();
+        });
     }
 
     @Override public Result retry(String sub, Card card, int amount, String orderNo) {
@@ -151,8 +191,10 @@ public class StripeProvider implements PaymentProvider {
         return call(() -> {
             Subscription s = Subscription.retrieve(sub, Map.of("expand", List.of("latest_invoice.payments")), null);
             Invoice i = s.getLatestInvoiceObject();
-            if (i == null || i.getCreated() < periodEnd.minusHours(1).atZone(AppClock.JST).toEpochSecond()) return new Result("none", null, sub, null, null);
-            return "paid".equals(i.getStatus()) ? Result.paid(payment(i), sub) : Set.of("past_due", "unpaid", "canceled").contains(s.getStatus()) ? Result.failed(decline(null)) : new Result("none", null, sub, null, null);
+            boolean due = i != null && i.getCreated() >= periodEnd.minusHours(1).atZone(AppClock.JST).toEpochSecond();
+            if (due && "paid".equals(i.getStatus())) return Result.paid(payment(i), sub);
+            if ("canceled".equals(s.getStatus())) return new Result("canceled", null, sub, null, null);
+            return due && Set.of("past_due", "unpaid").contains(s.getStatus()) ? Result.failed(decline(null)) : NONE;
         });
     }
 
@@ -183,7 +225,7 @@ public class StripeProvider implements PaymentProvider {
                 boolean paid = type.equals("invoice.paid");
                 // 新版接口的账单通知不带付款编号，需要再查一次
                 String pi = str(o, "payment_intent");
-                if (pi == null && paid && !first) pi = call(() -> payment(Invoice.retrieve((String) o.get("id"), Map.of("expand", List.of("payments")), null)));
+                if (pi == null && paid) pi = call(() -> payment(Invoice.retrieve((String) o.get("id"), Map.of("expand", List.of("payments")), null)));
                 return new Notice(e.getId(), type, paid ? "paid" : "failed", order, sub, pi, ((Number) o.getOrDefault(paid ? "amount_paid" : "amount_due", 0)).intValue(), paid ? null : decline(null),
                     end == null ? null : LocalDateTime.ofInstant(Instant.ofEpochSecond(end), AppClock.JST));
             }

@@ -1,0 +1,55 @@
+path: /
+type: home
+order: 1
+title: 在日中国人の婚活アプリ｜HeartLink 真剣な出会いと仲人サポート
+desc: 日本で暮らす18歳以上の独身の中国人・華人のための婚活サービス。メッセージの前に証明書で年齢を確認し、写真とプロフィールは担当者が審査します。登録無料、中国語の仲人サポートもあります。
+h1: 日本で暮らす中国人の、真剣な婚活
+name: ホーム
+lead: 日本に住む18歳以上の独身の方で、恋愛・結婚を目的とする方だけのサービスです。メッセージの前に証明書で年齢を確認し、写真とプロフィールは担当者が審査します。
+---
+<section class="hero"><div class="wrap">
+<div class="txt">
+<h1>{{h1}}</h1>
+<p class="lead">{{lead}}</p>
+<div class="act"><a class="btn" href="{{join}}">無料で登録する</a><a class="btn o" href="/ja/how-it-works">使い方を見る</a></div>
+<p class="small">ダウンロード不要。スマートフォンとパソコンのブラウザで使えます。18歳未満の方は利用できません。画面の表示は中国語です。</p>
+<ul class="points"><li><b>本人確認</b><span>メッセージの前に身分証で年齢を確認し、プロフィールは担当者が審査します</span></li><li><b>近くの人</b><span>地域・年齢・結婚の希望に合わせておすすめします</span></li><li><b>仲人</b><span>ご希望の方には、お相手選びとお見合いの調整をお手伝いします</span></li></ul>
+</div>
+<div class="phone"><img src="/shots/recs.webp" width="750" height="1300" alt="HeartLinkのおすすめ画面（中国語表示）。年齢、居住地、職業、共通点が表示される" fetchpriority="high"></div>
+</div></section>
+
+<section class="sec"><div class="wrap two">
+<div>
+<h2>登録から会うまで</h2>
+<ol class="steps">
+<li><b>電話番号またはメールで登録</b><span>18歳以上、独身、日本在住であることを確認します。</span></li>
+<li><b>プロフィールと写真を登録</b><span>審査は通常{{photoHours}}時間以内に終わります。</span></li>
+<li><b>証明書で年齢を確認</b><span>在留カード、運転免許証、パスポート、マイナンバーカードのいずれかと自撮り写真を使います。</span></li>
+<li><b>毎日のおすすめを見る</b><span>お互いに「いいね」をするとマッチングし、メッセージを送れます。</span></li>
+<li><b>公共の場所で会う</b><span>日時と場所の調整を仲人に任せることもできます。</span></li>
+</ol>
+</div>
+<figure><div class="shot"><img src="/shots/chat.webp" width="750" height="1300" loading="lazy" alt="メッセージ画面。投資の話が出ると、詐欺への注意がメッセージの下に表示される"></div><figcaption>投資や送金の話が出ると、注意が自動で表示されます（画面はサンプルです）</figcaption></figure>
+</div></section>
+
+<section class="sec alt"><div class="wrap two top">
+<div>
+<h2>安心のために行っていること</h2>
+<ul>
+<li>写真は1枚ずつ担当者が審査します。</li>
+<li>勤務先を指定して、同じ会社の人に見られないように設定できます。</li>
+<li>通報は24時間以内に対応し、結果を通報者に知らせます。</li>
+<li>証明書の画像は審査終了後{{idDays}}日以内に削除します。</li>
+</ul>
+<p><a href="/ja/trust">確認していること、していないこと</a></p>
+</div>
+<div>
+<h2>料金</h2>
+{{if billing}}<p>無料会員でもマッチングとメッセージが使えます。有料会員はVIP 月額{{price.VIP}}円、SVIP 月額{{price.SVIP}}円、仲人サービスは月額{{price.MM}}円です（いずれも税込）。</p>{{else}}<p>現在はベータ期間のため、すべての会員がVIPの機能を無料で使えます。有料化の前に必ずお知らせし、自動で課金することはありません。</p>{{end}}
+<p><a href="/ja/pricing">料金と機能の比較</a></p>
+<h2 style="margin-top:28px">対象地域</h2>
+<p>現在は{{prefs}}で登録を受け付けています。その他の地域の方は、順番待ちの登録ができます。</p>
+</div>
+</div></section>
+
+<section class="end" style="margin-top:0"><div class="wrap"><h2>真剣に結婚を考える方のために</h2><p>登録は無料です。18歳未満の方は利用できません。</p><a class="btn" href="{{join}}">無料で登録する</a></div></section>

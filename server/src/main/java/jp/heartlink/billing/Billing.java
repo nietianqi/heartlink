@@ -2,6 +2,7 @@ package jp.heartlink.billing;
 
 import jp.heartlink.common.*;
 import jp.heartlink.notify.Notifier;
+import org.slf4j.*;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.*;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,11 @@ import java.util.*;
 /** 购买、开通、续费、宽限期、升级降级、取消、退款。扣款都在数据库事务之外进行，结果用订单状态保证只生效一次。 */
 @Component
 public class Billing {
+    /** 红娘合同付款成功：第一次付款时合同生效，补交欠费时恢复服务。 */
     public record ContractPaid(long contractId, long orderId) {}
+    /** 红娘合同还没到期，但续费失败或订阅被取消，服务应暂停。 */
+    public record ContractUnpaid(long contractId) {}
+    private static final Logger log = LoggerFactory.getLogger(Billing.class);
     static final int GRACE_DAYS = 3;
     private static final DateTimeFormatter YMD = DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日"), MD = DateTimeFormatter.ofPattern("M 月 d 日");
 
@@ -102,6 +107,7 @@ public class Billing {
             }
             case "MM" -> {
                 Row c = db.one("select c.*, s.name staff_name from mm_contracts c join staff s on s.id=c.staff_id where c.id=? and c.user_id=?", contractId, userId);
+                if (c != null && unpaid(c)) return resumeQuote(c, now, cardLine);
                 if (c == null || !c.str("status").equals("offered")) throw ApiException.notFound();
                 if (!c.has("outlineAt") || !c.has("eConsentAt")) throw ApiException.conflict("请先同意电子交付，并阅读概要书面");
                 int fee = c.i("monthlyFee"), m = c.i("months");
@@ -119,11 +125,32 @@ public class Billing {
         }
     }
 
+    /** 合同因为没有扣到款而暂停：没有生效中的订阅，也还有没付的月份。 */
+    public boolean unpaid(Row contract) {
+        return contract.str("status").equals("paused") && !db.exists("select 1 from subscriptions where contract_id=? and status in ('active','grace')", contract.lng("id")) && paidMonths(contract.lng("id")) < contract.i("months");
+    }
+    private int paidMonths(long contractId) { return (int) db.num("select coalesce(max(period_no),0) from subscriptions where contract_id=?", contractId); }
+
+    private Quote resumeQuote(Row c, LocalDateTime now, String cardLine) {
+        int fee = c.i("monthlyFee"), m = c.i("months"), n = paidMonths(c.lng("id")) + 1, left = m - n;
+        LocalDateTime end = c.time("endAt").plus(Duration.between(c.time("pausedAt"), now));
+        return new Quote("mm", "红娘服务（第 " + n + " 个月，恢复服务）", "MM", 1, fee, fee, null, c, List.of(
+            term("商品", "基础红娘服务第 " + n + " 个月（合同共 " + m + " 个月），负责红娘：" + c.str("staffName")),
+            term("价格", yen(fee) + " 日元（含税）"),
+            term("付款时间", left == 0 ? "现在支付最后 1 个月，之后不再扣款" : "现在支付第 " + n + " 个月；之后每月 " + now.getDayOfMonth() + " 日扣款，还有 " + left + " 次，不会自动续约"),
+            term("开始时间", "付款成功后立即恢复服务，含 VIP 权益"),
+            term("合同期间", "到 " + end.format(YMD) + "（按暂停的天数顺延）"),
+            term("如何取消", "可随时中途解约，按合同书面的约定结算"),
+            term("退款", "中途解约时退还未提供服务的费用，扣除法定上限以内的解约金"),
+            term("付款方式", cardLine)));
+    }
+
     // ---------------------------------------------------------------- 付款
     public Map<String, Object> checkout(Row user, String item, int qty, Long contractId, int seenAmount, String requestKey) {
         long uid = user.lng("id");
         Row again = db.one("select * from orders where user_id=? and request_key=?", uid, requestKey);
         if (again != null) return outcome(again, null); // 重复点击或网络重试：返回第一次的结果
+        for (Row o : db.list("select * from orders where user_id=? and status='pending' and created_at<=?", uid, clock.now().minusMinutes(2))) finish(o); // 先弄清上一笔的结果，避免付两次
         Quote q = quote(uid, item, qty, contractId);
         if (q.amount != seenAmount) throw new ApiException(409, "price_changed", "金额有变化，请重新确认");
         PaymentProvider.Card card = card(uid);
@@ -131,7 +158,7 @@ public class Billing {
         LocalDateTime now = clock.now();
         long oid = db.tx(() -> {
             db.one("select id from users where id=? for update", uid);
-            if (db.exists("select 1 from orders where user_id=? and status='pending' and created_at>?", uid, now.minusMinutes(2))) throw ApiException.conflict("上一笔付款还在处理，请稍等片刻");
+            if (db.exists("select 1 from orders where user_id=? and status='pending'", uid)) throw ApiException.conflict("上一笔付款还在处理，请稍等片刻");
             quote(uid, item, qty, contractId); // 拿到锁后再确认一次还能买
             Long subId = q.sub == null ? null : q.sub.lng("id");
             long id = db.insert("insert into orders(no,user_id,member_no,kind,item,plan,qty,amount,status,subscription_id,provider,method_label,terms,request_key,created_at) values(?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)",
@@ -147,10 +174,31 @@ public class Billing {
             r = q.amount == 0 ? PaymentProvider.Result.paid(null, null)
                 : q.kind.equals("subscribe") || q.kind.equals("mm") ? pay.subscribe(card, q.plan, q.price, o.str("no")) : pay.payOnce(card, q.amount, q.item, o.str("no"));
         } catch (ApiException e) {
-            db.exec("update orders set status='failed', failure=? where id=? and status='pending'", e.getMessage(), oid);
-            throw e;
+            // 没有得到回复不等于没有付款：先按订单号查询，查不到结果时保持“处理中”，由前端和定时任务继续确认
+            log.warn("订单 {} 付款请求没有得到回复，改为查询结果", o.str("no"));
+            try { r = ask(o); } catch (ApiException x) { r = PaymentProvider.NONE; }
         }
         return settle(o, r);
+    }
+
+    /** 向服务商查询一笔待付款订单；none 表示还不能下结论。 */
+    private PaymentProvider.Result ask(Row o) {
+        Object sub = o.obj("terms").get("providerSub");
+        if (o.has("providerPaymentId")) return pay.check(o.str("providerPaymentId"), sub == null ? null : sub.toString());
+        PaymentProvider.Card c = card(o.lng("userId"));
+        PaymentProvider.Result r = c == null ? PaymentProvider.NONE : pay.find(c, Set.of("subscribe", "mm").contains(o.str("kind")), o.str("no"));
+        if (!r.status().equals("none") || o.time("createdAt").isAfter(clock.now().minusMinutes(2))) return r;
+        return PaymentProvider.Result.failed("支付服务没有收到这笔付款，没有扣款，请重新支付");
+    }
+
+    /** 给一笔拖了很久的订单下结论：已付款就开通，否则关闭并取消服务商那边的订阅。服务商连不上时抛出异常，下次再处理。 */
+    private void finish(Row o) {
+        PaymentProvider.Result r = ask(o);
+        if (r.status().equals("paid")) { settle(o, r); return; }
+        Object sub = r.subscriptionId() != null ? r.subscriptionId() : o.obj("terms").get("providerSub");
+        if (sub != null) pay.cancelNow(sub.toString());
+        db.exec("update orders set status='failed', failure=? where id=? and status='pending'", r.status().equals("failed") && r.failure() != null ? r.failure() : "没有完成付款", o.lng("id"));
+        if (!o.has("providerPaymentId")) notifier.send(o.lng("userId"), "pay_closed", "/membership", "no", o.str("no")); // 当时没有告诉会员结果的
     }
 
     private Map<String, Object> settle(Row o, PaymentProvider.Result r) {
@@ -174,8 +222,7 @@ public class Billing {
         Row o = db.one("select * from orders where id=? and user_id=?", orderId, userId);
         if (o == null) throw ApiException.notFound();
         if (!o.str("status").equals("pending")) return outcome(o, null);
-        Object sub = o.obj("terms").get("providerSub");
-        return settle(o, pay.check(o.str("providerPaymentId"), sub == null ? null : sub.toString()));
+        return settle(o, ask(o));
     }
 
     /** 付款成功后开通权益。同一订单无论被调用几次只生效一次。 */
@@ -185,20 +232,28 @@ public class Billing {
             if (db.exec("update orders set status='paid', paid_at=?, failure=null where id=? and status in ('pending','failed')", now, orderId) == 0) return;
             Row o = db.one("select * from orders where id=?", orderId);
             long uid = o.lng("userId");
+            db.one("select id from users where id=? for update", uid);
             int price = ((Number) o.obj("terms").get("price")).intValue();
+            String why = null; // 付了款但已经不能开通的原因
             switch (o.str("kind")) {
-                case "subscribe" -> activate(o, "VIP".equals(o.str("plan")) ? "VIP" : "SVIP", price, providerSub, null, now);
+                case "subscribe" -> {
+                    if (db.exists("select 1 from subscriptions where user_id=? and plan in ('VIP','SVIP') and status in ('active','grace')", uid)) why = "已经是会员，这笔是重复付款";
+                    long sid = activate(o, "VIP".equals(o.str("plan")) ? "VIP" : "SVIP", price, providerSub, null, 1, now);
+                    if (why != null) end(db.one("select * from subscriptions where id=?", sid), "refunded");
+                }
                 case "mm" -> {
                     long cid = ((Number) o.obj("terms").get("contractId")).longValue();
-                    activate(o, "MM", price, providerSub, cid, now);
+                    Row c = db.one("select * from mm_contracts where id=? for update", cid);
+                    if (!c.str("status").equals("offered") && !unpaid(c)) why = "合同已撤回或已经付过款";
+                    long sid = activate(o, "MM", price, providerSub, why == null ? cid : null, why == null ? paidMonths(cid) + 1 : 1, now);
+                    if (why != null) { end(db.one("select * from subscriptions where id=?", sid), "refunded"); break; }
                     // 红娘服务含 VIP 权益，原来的 VIP 不再续费，避免重复付费
                     for (Row s : db.list("select * from subscriptions where user_id=? and plan='VIP' and status='active' and auto_renew=1", uid)) stopRenew(s);
                     bus.publishEvent(new ContractPaid(cid, orderId));
                 }
                 case "upgrade" -> {
-                    db.exec("update subscriptions set plan='SVIP', price=?, next_plan=null, auto_renew=1, canceled_at=null where id=?", price, o.lng("subscriptionId"));
-                    Row s = db.one("select * from subscriptions where id=?", o.lng("subscriptionId"));
-                    if (s.has("providerId")) Db.afterCommit(() -> { pay.changePrice(s.str("providerId"), "SVIP", price); pay.setAutoRenew(s.str("providerId"), true); });
+                    if (db.exec("update subscriptions set plan='SVIP', price=?, next_plan=null, auto_renew=1, canceled_at=null where id=? and status='active'", price, o.lng("subscriptionId")) == 0) why = "会员已经到期，没有升级";
+                    else touch(o.lng("subscriptionId"));
                 }
                 case "super" -> {
                     db.insert("insert into super_packs(user_id,qty,order_id,created_at,expires_at) values(?,?,?,?,?)", uid, o.i("qty"), orderId, now, now.plusDays(cfg.i("super.validDays")));
@@ -206,16 +261,53 @@ public class Billing {
                 }
                 default -> { /* 续费订单在 renewed 里处理 */ }
             }
+            if (why != null) { giveBack(o, why); return; }
             receipt(o);
             events.log("payment_succeeded", uid, null, "kind", o.str("kind"), "amount", o.i("amount"));
         });
     }
 
-    private void activate(Row o, String plan, int price, String providerSub, Long contractId, LocalDateTime now) {
-        long sid = db.insert("insert into subscriptions(user_id,plan,status,price,period_start,period_end,anchor_day,contract_id,provider,provider_id,created_at) values(?,?,'active',?,?,?,?,?,?,?,?)",
-            o.lng("userId"), plan, price, now, Plans.addMonths(now, 1, now.getDayOfMonth()), now.getDayOfMonth(), contractId, pay.name(), providerSub, now);
+    private long activate(Row o, String plan, int price, String providerSub, Long contractId, int periodNo, LocalDateTime now) {
+        long sid = db.insert("insert into subscriptions(user_id,plan,status,price,period_no,period_start,period_end,anchor_day,contract_id,provider,provider_id,created_at) values(?,?,'active',?,?,?,?,?,?,?,?,?)",
+            o.lng("userId"), plan, price, periodNo, now, Plans.addMonths(now, 1, now.getDayOfMonth()), now.getDayOfMonth(), contractId, pay.name(), providerSub, now);
         db.exec("update orders set subscription_id=? where id=?", sid, o.lng("id"));
+        if (contractId != null) touch(sid); // 只剩 1 个月的合同，付款后就要告诉服务商到期不再扣款
+        return sid;
     }
+
+    /** 不该收的钱：自动全额退回。服务商退款失败时留在后台的退款列表里，由财务重试。 */
+    private void giveBack(Row o, String why) {
+        if (o.i("amount") <= 0) return;
+        long rid = requestRefund(o.lng("id"), o.i("amount"), why, false, null);
+        log.warn("订单 {} 自动退款：{}", o.str("no"), why);
+        Db.afterCommit(() -> decideRefund(rid, true, "系统自动退款", null));
+    }
+
+    // ---------------------------------------------------------------- 和支付服务商保持一致
+    /** 订阅有改动：记下待同步，提交后马上同步一次；失败时由定时任务重试。须在事务里调用。 */
+    private void touch(long subId) {
+        if (db.exec("update subscriptions set sync_due=?, sync_no=sync_no+1, sync_tries=0 where id=? and provider_id is not null", clock.now(), subId) == 1) Db.afterCommit(() -> sync(subId));
+    }
+
+    void sync(long subId) {
+        for (int i = 0; i < 3; i++) { // 同步期间又有改动时，用最新状态再来一次
+            Row s = db.one("select s.*, c.months, c.status contract_status, m.method_id from subscriptions s left join mm_contracts c on c.id=s.contract_id left join payment_methods m on m.user_id=s.user_id and m.provider=s.provider where s.id=? and s.sync_due is not null", subId);
+            if (s == null || !s.str("provider").equals(pay.name())) return;
+            try {
+                pay.sync(new PaymentProvider.Target(s.str("providerId"), s.str("methodId"), s.has("nextPlan") ? s.str("nextPlan") : s.str("plan"), nextPrice(s), s.bool("autoRenew") && !lastMonth(s),
+                    !Set.of("active", "grace").contains(s.str("status")), "paused".equals(s.str("contractStatus")), s.time("periodEnd")));
+            } catch (RuntimeException e) {
+                int n = s.i("syncTries") + 1;
+                db.exec("update subscriptions set sync_tries=?, sync_due=? where id=? and sync_no=?", n, clock.now().plusMinutes(Math.min(360, 1L << Math.min(n, 9))), subId, s.i("syncNo"));
+                log.error("{}订阅 #{} 第 {} 次同步到支付服务商失败", n >= 5 ? "[告警] " : "", subId, n, e);
+                return;
+            }
+            if (db.exec("update subscriptions set sync_due=null, sync_tries=0 where id=? and sync_no=?", subId, s.i("syncNo")) == 1) return;
+        }
+    }
+
+    /** 红娘合同的最后一个月，之后不再扣款。s 里要有合同的 months。 */
+    private static boolean lastMonth(Row s) { return s.str("plan").equals("MM") && s.has("months") && s.i("periodNo") >= s.i("months"); }
 
     public String receiptText(Row o) {
         int tax = o.i("amount") - (int) Math.round(o.i("amount") / 1.1);
@@ -228,7 +320,7 @@ public class Billing {
     // ---------------------------------------------------------------- 会员管理
     private void stopRenew(Row s) {
         db.exec("update subscriptions set auto_renew=0, canceled_at=? where id=?", clock.now(), s.lng("id"));
-        if (s.has("providerId")) Db.afterCommit(() -> pay.setAutoRenew(s.str("providerId"), false));
+        touch(s.lng("id"));
     }
 
     private Row current(long userId) {
@@ -254,7 +346,7 @@ public class Billing {
         if (db.exists("select 1 from subscriptions where user_id=? and plan='MM' and status in ('active','grace')", userId) && s.str("plan").equals("VIP")) throw ApiException.conflict("你的红娘服务已包含 VIP 权益，不用续费");
         db.run(() -> {
             db.exec("update subscriptions set auto_renew=1, canceled_at=null where id=?", s.lng("id"));
-            if (s.has("providerId")) Db.afterCommit(() -> pay.setAutoRenew(s.str("providerId"), true));
+            touch(s.lng("id"));
         });
     }
 
@@ -262,11 +354,18 @@ public class Billing {
     public void downgrade(long userId, String to) {
         Row s = current(userId);
         ApiException.check(s.str("plan").equals("SVIP"), "只有 SVIP 可以降级");
-        int price = to.equals("VIP") ? cfg.i("prices.VIP") : s.i("price");
         db.run(() -> {
             db.exec("update subscriptions set next_plan=? where id=?", to.equals("VIP") ? "VIP" : null, s.lng("id"));
-            if (s.has("providerId")) Db.afterCommit(() -> pay.changePrice(s.str("providerId"), to, price));
+            touch(s.lng("id"));
         });
+    }
+
+    /** 封禁账号时停止后续扣款：当期已付的部分不变，宽限期内的立即结束。 */
+    public void stopAll(long userId) {
+        for (Row s : db.list("select * from subscriptions where user_id=? and (status='active' and auto_renew=1 or status='grace')", userId)) {
+            if (s.str("status").equals("grace")) expire(s);
+            else stopRenew(s);
+        }
     }
 
     /** 保存新卡；如果正在宽限期，马上用新卡补扣。 */
@@ -278,10 +377,14 @@ public class Billing {
         db.exec("insert into payment_methods(user_id,provider,customer_id,method_id,brand,last4,updated_at) values(?,?,?,?,?,?,?) on duplicate key update provider=values(provider),customer_id=values(customer_id),method_id=values(method_id),brand=values(brand),last4=values(last4),updated_at=values(updated_at)",
             userId, pay.name(), c.customerId(), c.methodId(), c.brand(), c.last4(), clock.now());
         db.exec("update card_setups set done=1 where id=?", setupId);
+        // 之后的续费都用新卡扣款
+        db.run(() -> db.ids("select id from subscriptions where user_id=? and status='active'", userId).forEach(this::touch));
         String msg = null;
         for (Row s : db.list("select * from subscriptions where user_id=? and status='grace'", userId)) {
             int amount = nextPrice(s);
-            PaymentProvider.Result r = pay.retry(s.str("providerId"), c, amount, "retry-" + s.lng("id") + "-" + s.i("periodNo") + "-" + c.methodId());
+            PaymentProvider.Result r;
+            try { r = pay.retry(s.str("providerId"), c, amount, "retry-" + s.lng("id") + "-" + s.i("periodNo") + "-" + c.methodId()); }
+            catch (ApiException e) { msg = "新卡已保存，但补扣没有完成，请稍后再试"; continue; }
             if (r.status().equals("paid")) renewed(s.lng("id"), r.paymentId(), amount);
             else msg = r.failure();
         }
@@ -302,17 +405,22 @@ public class Billing {
     void renewed(long subId, String paymentId, int amount) {
         LocalDateTime now = clock.now();
         db.run(() -> {
-            Row s = db.one("select * from subscriptions where id=? for update", subId);
-            if (s == null || !Set.of("active", "grace").contains(s.str("status"))) return;
+            Row s = db.one("select s.*, c.months from subscriptions s left join mm_contracts c on c.id=s.contract_id where s.id=? for update of s", subId);
+            if (s == null) return;
             if (paymentId != null && db.exists("select 1 from orders where provider=? and provider_payment_id=?", pay.name(), paymentId)) return; // 重复通知
             String plan = s.has("nextPlan") ? s.str("nextPlan") : s.str("plan");
             Row u = db.one("select member_no from users where id=?", s.lng("userId")), c = db.one("select brand,last4 from payment_methods where user_id=?", s.lng("userId"));
             long oid = db.insert("insert into orders(no,user_id,member_no,kind,item,plan,amount,status,subscription_id,provider,provider_payment_id,method_label,created_at,paid_at) values(?,?,?,'renew',?,?,?,'paid',?,?,?,?,?,?)",
                 Crypto.hex(16), s.lng("userId"), u.str("memberNo"), plan.equals("MM") ? "红娘服务（第 " + (s.i("periodNo") + 1) + " 个月）" : "HeartLink " + plan + " 1 个月（自动续费）", plan, amount, subId, pay.name(), paymentId, c == null ? null : c.str("brand") + " ****" + c.str("last4"), now, now);
             db.exec("update orders set no=? where id=?", "HL-" + now.format(DateTimeFormatter.BASIC_ISO_DATE).substring(0, 8) + "-%06d".formatted(oid), oid);
+            Row o = db.one("select * from orders where id=?", oid);
+            // 订阅已经结束，或红娘合同的月份已经付完，服务商却又扣了一次：退回
+            boolean over = !Set.of("active", "grace").contains(s.str("status"));
+            if (over || lastMonth(s)) { giveBack(o, over ? "订阅已结束，多扣的一期" : "合同月份已付完，多扣的一期"); touch(subId); return; }
             db.exec("update subscriptions set status='active', plan=?, price=?, next_plan=null, period_no=period_no+1, period_start=period_end, period_end=?, grace_until=null, grace_noticed_on=null where id=?",
                 plan, amount, Plans.addMonths(s.time("periodEnd"), 1, s.i("anchorDay")), subId);
-            receipt(db.one("select * from orders where id=?", oid));
+            if (s.str("plan").equals("MM")) touch(subId);
+            receipt(o);
             events.log("payment_succeeded", s.lng("userId"), null, "kind", "renew", "amount", amount);
         });
     }
@@ -330,8 +438,14 @@ public class Billing {
 
     private void end(Row s, String status) {
         db.exec("update subscriptions set status=?, auto_renew=0, ended_at=? where id=? and status in ('active','grace')", status, clock.now(), s.lng("id"));
-        if (s.has("providerId")) Db.afterCommit(() -> pay.cancelNow(s.str("providerId")));
+        touch(s.lng("id"));
         if (!status.equals("refunded") && !s.str("plan").equals("MM")) notifier.send(s.lng("userId"), "sub_ended", "/plans", "plan", s.str("plan"));
+    }
+
+    /** 到期或没有扣到款而结束。红娘合同还没付完时，通知红娘模块暂停服务。 */
+    private void expire(Row s) {
+        end(s, "ended");
+        if (s.str("plan").equals("MM") && s.i("periodNo") < db.num("select months from mm_contracts where id=?", s.lng("contractId"))) bus.publishEvent(new ContractUnpaid(s.lng("contractId")));
     }
 
     /** 宽限期内每天提醒一次。 */
@@ -348,27 +462,33 @@ public class Billing {
     /** 定时任务（每 10 分钟）：到期处理、扣款、宽限期结束、续费提醒。 */
     public void tick() {
         LocalDateTime now = clock.now();
-        for (Row s : db.list("select s.*, c.months from subscriptions s left join mm_contracts c on c.id=s.contract_id where s.status='active' and s.period_end<=? and coalesce(c.status,'')<>'paused'", now)) {
-            boolean last = s.str("plan").equals("MM") && s.i("periodNo") >= s.i("months");
-            if (!s.bool("autoRenew") || last) { db.run(() -> end(s, "ended")); continue; }
-            int amount = nextPrice(s);
-            if (!pay.autoCharges()) {
-                PaymentProvider.Card c = card(s.lng("userId"));
-                PaymentProvider.Result r = c == null ? PaymentProvider.Result.failed("没有付款方式") : pay.payOnce(c, amount, "renew " + s.str("plan"), "renew-" + s.lng("id") + "-" + s.i("periodNo"));
-                if (r.status().equals("paid")) renewed(s.lng("id"), r.paymentId(), amount);
-                else renewFailed(s.lng("id"), r.failure());
-            } else if (s.time("periodEnd").isBefore(now.minusHours(3))) {
-                // 正常情况下由 Webhook 处理；超过 3 小时没有通知时主动查询
-                PaymentProvider.Result r = pay.renewal(s.str("providerId"), s.time("periodEnd"));
-                if (r.status().equals("paid")) renewed(s.lng("id"), r.paymentId(), amount);
-                else if (r.status().equals("failed")) renewFailed(s.lng("id"), r.failure());
-            }
-        }
-        for (Row s : db.list("select * from subscriptions where status='grace' and grace_until<=?", now)) db.run(() -> end(s, "ended"));
+        Db.each("同步订阅", db.list("select id from subscriptions where sync_due<=? order by sync_due limit 100", now), s -> sync(s.lng("id")));
+        Db.each("订阅到期处理", db.list("select s.*, c.months from subscriptions s left join mm_contracts c on c.id=s.contract_id where s.status='active' and s.period_end<=? and coalesce(c.status,'')<>'paused'", now), s -> due(s, now));
+        Db.each("宽限期结束", db.list("select * from subscriptions where status='grace' and grace_until<=?", now), s -> db.run(() -> expire(s)));
         remindGrace();
         for (Row s : db.list("select * from subscriptions where status='active' and auto_renew=1 and plan<>'MM' and period_end>? and period_end<=? and (reminded_for is null or reminded_for<>period_end)", now, now.plusDays(3)))
             if (db.exec("update subscriptions set reminded_for=period_end where id=?", s.lng("id")) == 1)
                 notifier.send(s.lng("userId"), "renew_reminder", "/membership", "plan", s.has("nextPlan") ? s.str("nextPlan") : s.str("plan"), "date", s.time("periodEnd").format(MD), "amount", yen(nextPrice(s)));
+    }
+
+    private void due(Row s, LocalDateTime now) {
+        if (!s.bool("autoRenew") || lastMonth(s)) { db.run(() -> expire(s)); return; }
+        int amount = nextPrice(s);
+        if (!pay.autoCharges()) {
+            PaymentProvider.Card c = card(s.lng("userId"));
+            PaymentProvider.Result r = c == null ? PaymentProvider.Result.failed("没有付款方式") : pay.payOnce(c, amount, "renew " + s.str("plan"), "renew-" + s.lng("id") + "-" + s.i("periodNo"));
+            if (r.status().equals("paid")) renewed(s.lng("id"), r.paymentId(), amount);
+            else renewFailed(s.lng("id"), r.failure());
+        } else if (s.time("periodEnd").isBefore(now.minusHours(3))) {
+            // 正常情况下由 Webhook 处理；超过 3 小时没有通知时主动查询
+            PaymentProvider.Result r = pay.renewal(s.str("providerId"), s.time("periodEnd"));
+            switch (r.status()) {
+                case "paid" -> renewed(s.lng("id"), r.paymentId(), amount);
+                case "failed" -> renewFailed(s.lng("id"), r.failure());
+                case "canceled" -> db.run(() -> expire(s));
+                default -> { /* 还没有结果 */ }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 支付服务商通知
@@ -389,7 +509,13 @@ public class Billing {
             switch (n.kind()) {
                 case "paid" -> renewed(s.lng("id"), n.paymentId(), n.amount());
                 case "failed" -> renewFailed(s.lng("id"), n.failure());
-                case "canceled" -> { if (Set.of("active", "grace").contains(s.str("status")) && !s.time("periodEnd").isAfter(clock.now().plusHours(1))) end(s, "ended"); }
+                case "canceled" -> {
+                    if (!Set.of("active", "grace").contains(s.str("status"))) return;
+                    if (!s.time("periodEnd").isAfter(clock.now().plusHours(1))) { expire(s); return; }
+                    // 在服务商后台被取消：已付的当期保留，到期后不再续费
+                    log.warn("订阅 #{} 在支付服务商那边被取消", s.lng("id"));
+                    db.exec("update subscriptions set auto_renew=0, canceled_at=coalesce(canceled_at,?) where id=?", clock.now(), s.lng("id"));
+                }
                 default -> { /* 不处理 */ }
             }
         });
@@ -416,7 +542,7 @@ public class Billing {
         if (staffId != null && staffId.equals(r.lngOrNull("requestedBy"))) throw ApiException.forbidden("退款申请人不能自己审批");
         if (!ok) {
             db.run(() -> {
-                db.exec("update refunds set status='rejected',decided_by=?,decided_at=?,decide_note=? where id=?", staffId, now, note, refundId);
+                if (db.exec("update refunds set status='rejected',decided_by=?,decided_at=?,decide_note=? where id=? and status in ('requested','failed')", staffId, now, note, refundId) == 0) return;
                 db.exec("update orders set status='paid' where id=?", r.lng("orderId"));
             });
             return;
@@ -443,22 +569,18 @@ public class Billing {
     /** 红娘合同暂停与恢复：暂停期间不扣款，恢复后下次扣款日顺延。 */
     public void pauseContract(long contractId, LocalDateTime since) {
         for (Row s : db.list("select * from subscriptions where contract_id=? and status='active'", contractId)) {
-            if (since == null) { Db.afterCommit(() -> pay.pause(s.str("providerId"))); continue; }
-            LocalDateTime end = s.time("periodEnd").plus(Duration.between(since, clock.now()));
-            db.exec("update subscriptions set period_end=?, anchor_day=? where id=?", end, end.getDayOfMonth(), s.lng("id"));
-            Db.afterCommit(() -> pay.unpause(s.str("providerId"), end));
+            if (since != null) {
+                LocalDateTime end = s.time("periodEnd").plus(Duration.between(since, clock.now()));
+                db.exec("update subscriptions set period_end=?, anchor_day=? where id=?", end, end.getDayOfMonth(), s.lng("id"));
+            }
+            touch(s.lng("id"));
         }
     }
 
-    /** 本人验证没有完成的订单：30 分钟后再查一次，仍未付款就关闭。 */
+    /** 没有结论的订单：付款请求没有得到回复的，2 分钟后开始查；本人验证没有完成的，等 30 分钟，仍未付款就关闭。 */
     public void closeStale() {
-        for (Row o : db.list("select * from orders where status='pending' and created_at<=?", clock.now().minusMinutes(30))) {
-            Object sub = o.obj("terms").get("providerSub");
-            PaymentProvider.Result r = pay.check(o.str("providerPaymentId"), sub == null ? null : sub.toString());
-            if (r.status().equals("paid")) { settle(o, r); continue; }
-            db.exec("update orders set status='failed', failure='没有完成付款' where id=? and status='pending'", o.lng("id"));
-            if (sub != null) pay.cancelNow(sub.toString());
-        }
+        LocalDateTime now = clock.now();
+        Db.each("确认付款结果", db.list("select * from orders where status='pending' and (created_at<=? or provider_payment_id is null and created_at<=?)", now.minusMinutes(30), now.minusMinutes(2)), this::finish);
     }
 
     /** 合同解约时立即停止扣款和权益。 */

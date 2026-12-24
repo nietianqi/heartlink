@@ -40,7 +40,28 @@ class PartsTest {
         assertEquals(LocalDateTime.of(2027, 3, 31, 9, 0), Plans.addMonths(feb, 1, 31));
     }
 
-    private final StripeProvider stripe = new StripeProvider(new AppProps("dev", 1, "http://localhost", "http://localhost", "", "", "", "", false, 1, "", null, null, new AppProps.Pay("stripe", "sk_test_unit", "pk_test_unit", "whsec_unit", "prod_unit")));
+    private final StripeProvider stripe = new StripeProvider(new AppProps("dev", 1, "http://localhost", "http://localhost", "", "", "", "", false, 1, "", null, null, new AppProps.Pay("stripe", "sk_test_unit", "pk_test_unit", "whsec_unit", "prod_unit"), null));
+
+    private static com.stripe.model.Subscription remote(String more) {
+        return com.stripe.net.ApiResource.GSON.fromJson("{\"id\":\"sub_1\",\"status\":\"active\",\"cancel_at_period_end\":false,\"default_payment_method\":\"pm_1\"," + more
+            + "\"items\":{\"data\":[{\"id\":\"si_1\",\"current_period_end\":" + JAN10 + ",\"price\":{\"product\":\"prod_1\",\"unit_amount\":2980}}]}}", com.stripe.model.Subscription.class);
+    }
+    private static final long JAN10 = LocalDateTime.of(2027, 1, 10, 10, 0).atZone(AppClock.JST).toEpochSecond();
+    private static PaymentProvider.Target want(String pm, int price, boolean renew, boolean paused, LocalDateTime end) { return new PaymentProvider.Target("sub_1", pm, "VIP", price, renew, false, paused, end); }
+
+    @Test void Stripe订阅只改不一致的地方() {
+        LocalDateTime end = LocalDateTime.of(2027, 1, 10, 10, 0);
+        long now = JAN10 - 86_400 * 10;
+        assertTrue(StripeProvider.changes(want("pm_1", 2980, true, false, end.plusMinutes(20)), remote(""), now).isEmpty(), "已经一致时不发请求");
+        assertEquals(java.util.Map.of("cancel_at_period_end", true, "proration_behavior", "none"), StripeProvider.changes(want("pm_1", 2980, false, false, end), remote(""), now));
+        assertEquals("pm_2", StripeProvider.changes(want("pm_2", 2980, true, false, end), remote(""), now).get("default_payment_method"));
+        assertTrue(StripeProvider.changes(want("pm_1", 5980, true, false, end), remote(""), now).get("items").toString().contains("5980"));
+        assertEquals(java.util.Map.of("behavior", "void"), StripeProvider.changes(want("pm_1", 2980, true, true, end), remote(""), now).get("pause_collection"));
+        // 恢复服务：取消暂停，扣款日顺延
+        var back = StripeProvider.changes(want("pm_1", 2980, true, false, end.plusDays(5)), remote("\"pause_collection\":{\"behavior\":\"void\"},"), now);
+        assertEquals("", back.get("pause_collection"));
+        assertEquals(JAN10 + 86_400 * 5, back.get("trial_end"));
+    }
 
     private static String sign(String body, String secret) {
         long t = System.currentTimeMillis() / 1000;

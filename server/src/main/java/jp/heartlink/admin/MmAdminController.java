@@ -66,7 +66,7 @@ public class MmAdminController {
         Row thread = db.one("select id from threads where user_id=? and kind='mm'", uid);
         List<Row> recs = db.list("select r.*, u.member_no, p.nickname from mm_recs r join users u on u.id=r.target_id join profiles p on p.user_id=u.id where r.contract_id=? order by r.id desc", id);
         return Json.map("contract", c, "usage", mm.usage(c), "member", cards.full(uid), "recs", recs, "logs", db.list("select l.body,l.created_at,s.name staff from mm_logs l left join staff s on s.id=l.staff_id where l.contract_id=? order by l.id desc limit 200", id),
-            "threadId", thread == null ? null : thread.lng("id"), "messages", thread == null ? List.of() : chat.staffView(thread.lng("id")), "settlement", Set.of("cooling", "serving", "paused").contains(c.str("status")) ? mm.settlement(c) : c.get("settlement"),
+            "threadId", thread == null ? null : thread.lng("id"), "messages", thread == null ? List.of() : chat.staffView(thread.lng("id")), "unpaid", mm.unpaid(c), "settlement", Set.of("cooling", "serving", "paused").contains(c.str("status")) ? mm.settlement(c) : c.get("settlement"),
             "consult", db.one("select slot_at,mode,message,note from mm_consults where user_id=? and status='done' order by id desc limit 1", uid));
     }
 

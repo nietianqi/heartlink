@@ -53,10 +53,12 @@ export function Provider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!uid) return;
     let ws: WebSocket | null = null, timer = 0, beat = 0, wait = 1000, stop = false, bump = 0;
+    // 告诉服务器页面在前台还是后台；在后台时新消息改发推送
+    const tell = () => { if (ws?.readyState === 1) ws.send(document.visibilityState === 'visible' ? 'ping' : 'away'); };
     const open = () => {
       if (stop || ws && ws.readyState <= 1) return;
       ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
-      ws.onopen = () => { wait = 1000; ls.current.forEach((f) => f({ t: 'open' })); beat = window.setInterval(() => ws?.readyState === 1 && ws.send('ping'), 25000); };
+      ws.onopen = () => { wait = 1000; tell(); ls.current.forEach((f) => f({ t: 'open' })); beat = window.setInterval(tell, 25000); };
       ws.onmessage = (e) => {
         if (e.data === 'pong') return;
         const m = JSON.parse(e.data);
@@ -66,7 +68,7 @@ export function Provider({ children }: { children: ReactNode }) {
       };
       ws.onclose = () => { clearInterval(beat); if (!stop) { timer = window.setTimeout(open, wait); wait = Math.min(30000, wait * 2); } };
     };
-    const vis = () => { if (document.visibilityState === 'visible') { clearTimeout(timer); open(); } };
+    const vis = () => { tell(); if (document.visibilityState === 'visible') { clearTimeout(timer); open(); } };
     open();
     document.addEventListener('visibilitychange', vis);
     return () => { stop = true; clearTimeout(timer); clearTimeout(bump); clearInterval(beat); document.removeEventListener('visibilitychange', vis); ws?.close(); };

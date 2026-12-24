@@ -4,6 +4,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import jp.heartlink.admin.StaffInterceptor;
 import jp.heartlink.auth.MemberInterceptor;
+import jp.heartlink.site.Site;
 import org.apache.catalina.connector.Connector;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -22,6 +23,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.config.annotation.*;
+import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import tools.jackson.databind.JacksonModule;
@@ -30,6 +32,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
@@ -63,8 +66,9 @@ public class WebConfig implements WebMvcConfigurer {
     @Order(Ordered.HIGHEST_PRECEDENCE + 10)
     static class EdgeFilter extends OncePerRequestFilter {
         private final AppProps p;
+        private final Site site;
         private final Map<String, long[]> buckets = new ConcurrentHashMap<>();
-        EdgeFilter(AppProps p) { this.p = p; }
+        EdgeFilter(AppProps p, Site site) { this.p = p; this.site = site; }
 
         @Override protected void doFilterInternal(HttpServletRequest q, HttpServletResponse s, FilterChain chain) throws ServletException, IOException {
             String path = q.getRequestURI();
@@ -94,7 +98,15 @@ public class WebConfig implements WebMvcConfigurer {
                 chain.doFilter(q, s);
                 return;
             }
-            serveStatic(path, adminPort ? p.adminDir() : p.webDir(), q, s);
+            if (!Set.of("GET", "HEAD").contains(q.getMethod())) { s.setHeader("Allow", "GET, HEAD"); s.sendError(405); return; }
+            if (adminPort) { // 管理后台不让搜索引擎收录
+                s.setHeader("X-Robots-Tag", "noindex, nofollow");
+                if (path.equals("/robots.txt")) { s.setContentType("text/plain;charset=UTF-8"); s.getWriter().write("User-agent: *\nDisallow: /\n"); return; }
+            } else if (site.serve(path, q, s)) {
+                if (s.getStatus() < 400 && allow(q.getRemoteAddr() + ":view", 30)) site.viewed(path, q);
+                return;
+            }
+            serveStatic(path, adminPort, q, s);
         }
 
         /** 每个 IP 每分钟的请求上限。 */
@@ -105,13 +117,13 @@ public class WebConfig implements WebMvcConfigurer {
             return b[1] <= perMinute;
         }
 
-        private void serveStatic(String path, String dir, HttpServletRequest q, HttpServletResponse s) throws IOException {
-            Path root = Path.of(dir).toAbsolutePath().normalize();
+        private void serveStatic(String path, boolean admin, HttpServletRequest q, HttpServletResponse s) throws IOException {
+            Path root = Path.of(admin ? p.adminDir() : p.webDir()).toAbsolutePath().normalize();
             Path f = root.resolve(path.substring(1)).normalize();
             if (!f.startsWith(root)) { s.sendError(404); return; }
             boolean page = !Files.isRegularFile(f);
             if (page) {
-                if (path.startsWith("/assets/")) { s.sendError(404); return; }
+                if (admin ? path.startsWith("/assets/") : !site.isApp(path)) { if (admin) s.sendError(404); else site.notFound(path, q, s); return; }
                 f = root.resolve("index.html"); // 单页应用
             }
             if (!Files.isRegularFile(f)) {
@@ -121,9 +133,13 @@ public class WebConfig implements WebMvcConfigurer {
                 return;
             }
             String n = f.getFileName().toString();
+            if (n.endsWith(".html")) { // App 外壳：里面没有内容，不收录；X-Shell 告诉 Service Worker 可以把它存成离线外壳
+                s.setHeader("X-Robots-Tag", "noindex");
+                if (n.equals("index.html")) s.setHeader("X-Shell", "1");
+            }
             s.setContentType(n.endsWith(".js") ? "text/javascript;charset=UTF-8" : n.endsWith(".css") ? "text/css;charset=UTF-8" : n.endsWith(".html") ? "text/html;charset=UTF-8"
-                : n.endsWith(".svg") ? "image/svg+xml" : n.endsWith(".png") ? "image/png" : n.endsWith(".webmanifest") ? "application/manifest+json" : "application/octet-stream");
-            s.setHeader("Cache-Control", path.startsWith("/assets/") && !page ? "public, max-age=31536000, immutable" : "no-cache");
+                : n.endsWith(".svg") ? "image/svg+xml" : n.endsWith(".png") ? "image/png" : n.endsWith(".webp") ? "image/webp" : n.endsWith(".ico") ? "image/x-icon" : n.endsWith(".txt") ? "text/plain;charset=UTF-8" : n.endsWith(".webmanifest") ? "application/manifest+json" : "application/octet-stream");
+            s.setHeader("Cache-Control", path.startsWith("/assets/") && !page ? "public, max-age=31536000, immutable" : n.matches(".+\\.(png|webp|ico|svg)") ? "public, max-age=86400" : "no-cache");
             s.setContentLengthLong(Files.size(f));
             if (!q.getMethod().equals("HEAD")) Files.copy(f, s.getOutputStream());
         }
@@ -147,7 +163,7 @@ public class WebConfig implements WebMvcConfigurer {
         @ExceptionHandler ResponseEntity<Object> big(MaxUploadSizeExceededException e) { return of(413, "too_large", "文件太大，单张不能超过 10 MB", null); }
         @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
         ResponseEntity<Object> bad(Exception e) { return of(400, "invalid", "请求格式不正确", null); }
-        @ExceptionHandler({NoResourceFoundException.class, HttpRequestMethodNotSupportedException.class}) ResponseEntity<Object> none(Exception e) { return of(404, "not_found", "接口不存在", null); }
+        @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class, HttpRequestMethodNotSupportedException.class}) ResponseEntity<Object> none(Exception e) { return of(404, "not_found", "接口不存在", null); }
         @ExceptionHandler ResponseEntity<Object> any(Exception e) {
             String id = Crypto.hex(4);
             LoggerFactory.getLogger("jp.heartlink.error").error("[{}] 未处理的异常", id, e);

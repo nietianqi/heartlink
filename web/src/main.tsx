@@ -128,4 +128,8 @@ function Shell() {
   );
 }
 
+// 从哪个公开页面点进来注册的，只在这次打开期间保存，注册成功时一起提交，用来统计哪些页面带来了会员
+const from = new URLSearchParams(location.search).get('from');
+if (from) { sessionStorage.setItem('hl_from', from); history.replaceState(history.state, '', location.pathname); }
+
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><Provider><Shell /></Provider></BrowserRouter></StrictMode>);

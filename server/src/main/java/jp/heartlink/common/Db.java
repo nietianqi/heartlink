@@ -1,19 +1,23 @@
 package jp.heartlink.common;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -85,16 +89,54 @@ public class Db {
         return ids.isEmpty() ? "0" : ids.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
-    public <T> T tx(Supplier<T> fn) { return tx.execute(s -> fn.get()); }
+    private static final Logger log = LoggerFactory.getLogger(Db.class);
+    /** 当前线程的事务里登记的“提交后再做”的事；不在事务里时为 null。 */
+    private static final ThreadLocal<List<Runnable>> HOOKS = new ThreadLocal<>();
 
-    public void run(Runnable fn) { tx.executeWithoutResult(s -> fn.run()); }
+    /**
+     * 在事务里执行；已经在事务里时加入外层事务。
+     * 两个事务互相等待对方的锁时（死锁），MySQL 会把其中一个整体撤销，这里自动重做，最多 3 次。
+     * 所以 fn 里只读写数据库；调用外部服务、发消息要用 afterCommit。
+     */
+    public <T> T tx(Supplier<T> fn) {
+        if (HOOKS.get() != null) return tx.execute(s -> fn.get());
+        for (int i = 1; ; i++) {
+            try { return once(fn); }
+            catch (ConcurrencyFailureException e) {
+                if (i == 3 || !(e.getMostSpecificCause() instanceof SQLException x && x.getErrorCode() == 1213)) throw e;
+                log.warn("数据库死锁，重做第 {} 次", i);
+            }
+        }
+    }
+    private <T> T once(Supplier<T> fn) {
+        List<Runnable> hooks = new ArrayList<>();
+        HOOKS.set(hooks);
+        T out;
+        try { out = tx.execute(s -> fn.get()); }
+        finally { HOOKS.remove(); }
+        // 这时已经提交并归还了数据库连接，可以放心调用外部服务
+        for (Runnable r : hooks) safe("事务提交后的操作", r);
+        return out;
+    }
 
-    /** 事务提交后再执行（发实时消息用），没有事务则立即执行。 */
+    public void run(Runnable fn) { tx(() -> { fn.run(); return null; }); }
+
+    /** 事务提交后再执行（发实时消息、调用支付服务用），没有事务则立即执行。其中一件失败不影响其他，也不影响已提交的结果。 */
     public static void afterCommit(Runnable r) {
-        if (TransactionSynchronizationManager.isSynchronizationActive())
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { r.run(); }
-            });
-        else r.run();
+        List<Runnable> hooks = HOOKS.get();
+        if (hooks != null) hooks.add(r);
+        else safe("事务提交后的操作", r);
+    }
+
+    private static boolean safe(String what, Runnable r) {
+        try { r.run(); return true; }
+        catch (RuntimeException e) { log.error("{}失败", what, e); return false; }
+    }
+
+    /** 逐条处理：某一条出错时记录日志，继续处理后面的。返回成功的条数。 */
+    public static int each(String what, List<Row> rows, Consumer<Row> fn) {
+        int n = 0;
+        for (Row r : rows) if (safe(what + " #" + r.get("id"), () -> fn.accept(r))) n++;
+        return n;
     }
 }

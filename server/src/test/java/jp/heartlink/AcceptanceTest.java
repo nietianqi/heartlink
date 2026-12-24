@@ -57,12 +57,12 @@ class AcceptanceTest extends TestBase {
         db.exec("insert into push_subs(user_id,endpoint,endpoint_hash,p256dh,auth,created_at) values(?,'https://fcm.googleapis.com/x','x','k','a',?)", h.id, clock.now());
         long review = r.get("/admin-api/reviews?kind=photo").ok().num("items.0.id");
         assertEquals(400, r.post("/admin-api/reviews/" + review + "/decide", "action", "reject", "reasons", List.of()).status(), "必须选原因");
-        r.post("/admin-api/reviews/" + review + "/decide", "action", "reject", "reasons", List.of("contact")).ok();
+        r.post("/admin-api/reviews/" + review + "/decide", "action", "reject", "reasons", List.of("含联系方式或二维码")).ok();
         assertTrue(notified(h.id, "photo_reject"));
         assertTrue(db.exists("select 1 from outbox where user_id=? and channel='push' and kind='photo_reject'", h.id));
         Res me = h.get("/api/me").ok();
         assertEquals("rejected", me.at("progress.photos.status"));
-        assertEquals("contact", me.at("progress.photos.rejected.reasons.0"));
+        assertEquals("含联系方式或二维码", me.at("progress.photos.rejected.reasons.0"));
         h.upload("/api/photos", "file", jpg).ok();
         assertEquals("pending", h.get("/api/me").at("progress.photos.status"), "可以重新上传");
     }
@@ -315,21 +315,6 @@ class AcceptanceTest extends TestBase {
         assertEquals("active", s.str("status"));
         assertEquals(LocalDateTime.of(2027, 2, 10, 10, 0), s.time("periodEnd"), "扣款日不变");
         assertEquals(2, db.num("select count(*) from orders where status='paid'"));
-    }
-
-    /** 咨询 → 签约付款，返回 {合同编号}。 */
-    long contract(Http client, Http mm) {
-        billing(true);
-        client.post("/api/mm/consults", "slotAt", clock.today().plusDays(1) + "T14:00", "mode", "video", "message", "想了解服务").ok();
-        long consult = mm.get("/admin-api/mm/consults").ok().num("0.id");
-        mm.post("/admin-api/mm/consults/" + consult + "/confirm", "info", "https://meet.example.com/abc").ok();
-        mm.post("/admin-api/mm/consults/" + consult + "/done", "note", "已说明费用和解约规则").ok();
-        long c = mm.post("/admin-api/mm/contracts", "userId", client.id, "months", 3).ok().num("id");
-        card(client, "4242");
-        assertEquals(409, client.post("/api/checkout/preview", "item", "MM", "contractId", c).status(), "没确认概要书面不能付款");
-        client.post("/api/mm/contracts/" + c + "/accept", "electronic", true, "outline", true).ok();
-        assertEquals("paid", buy(client, "MM", "contractId", c).ok().at("status"));
-        return c;
     }
 
     @Test void AT18_红娘推荐() {

@@ -5,6 +5,8 @@
   "scripts": {
     "dev:web": "npm run dev -w web",
     "dev:admin": "npm run dev -w admin",
-    "build": "npm run build -w web && npm run build -w admin"
+    "build": "npm run build -w web && npm run build -w admin",
+    "e2e": "node e2e/run.mjs",
+    "images": "node e2e/images.mjs"
   }
 }
