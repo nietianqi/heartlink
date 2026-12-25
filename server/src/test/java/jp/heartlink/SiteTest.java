@@ -34,7 +34,7 @@ class SiteTest extends TestBase {
         Http h = web();
         Map<String, String> html = new LinkedHashMap<>();
         for (Site.Page p : site.pages()) html.put(p.url(), body(h.get(p.url()).ok()));
-        assertTrue(html.size() >= 38, "中文 27 页、日文 13 页左右，实际 " + html.size());
+        assertTrue(html.size() >= 47, "中文 33 页、日文 14 页，实际 " + html.size());
         Set<String> titles = new HashSet<>(), descs = new HashSet<>();
         List<String> bad = new ArrayList<>();
         for (Site.Page p : site.pages()) {
@@ -82,7 +82,35 @@ class SiteTest extends TestBase {
             }
             if (p.type().equals("article") && s.contains("［")) bad.add(u + " 引用标记没有转换");
         }
+        // 每篇文章底部推荐 3 篇，合起来要覆盖全部文章，不能总是同样几篇
+        Set<String> articles = new TreeSet<>(), linked = new TreeSet<>();
+        for (Site.Page p : site.pages()) if (p.type().equals("article") && p.lang().equals("zh")) {
+            List<String> more = all("href=\"(/articles/[^\"]+)\"", one("<h2 class=\"more\">.*?<ul class=\"links\">(.*?)</ul>", html.get(p.url())));
+            if (more.size() != 3 || more.contains(p.url())) bad.add(p.url() + " 底部推荐不对：" + more);
+            articles.add(p.url()); linked.addAll(more);
+        }
+        assertEquals(articles, linked);
+        assertEquals(articles, new TreeSet<>(all("href=\"(/articles/[^\"]+)\"", main(html.get("/articles")))), "新文章要放进 articles.html 的分组里");
+        // 每篇文章至少在两个其他页面的正文里有链接。菜单、页脚、底部推荐和文章列表不算
+        for (Site.Page p : site.pages()) if (p.type().equals("article")) {
+            List<String> from = html.keySet().stream().filter(u -> !u.equals(p.url()) && !u.equals("/articles") && main(html.get(u)).contains("href=\"" + p.url() + "\"")).toList();
+            if (from.size() < 2) bad.add(p.url() + " 在正文里被链接的次数太少：" + from);
+        }
         assertEquals(List.of(), bad);
+    }
+
+    /** 正文部分，不含文章底部的推荐。 */
+    private static String main(String html) { return one("<main id=\"main\">(.*?)</main>", html).replaceAll("(?s)<h2 class=\"more\">.*", ""); }
+
+    @Test void 订阅源列出全部文章() throws Exception {
+        Http h = web();
+        Res r = h.get("/feed.xml").ok();
+        assertTrue(header(r, "Content-Type").startsWith("application/atom+xml"));
+        var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(r.raw())); // 必须是合法的 XML
+        assertEquals("feed", doc.getDocumentElement().getTagName());
+        String s = body(r);
+        assertEquals(site.pages().stream().filter(p -> p.type().equals("article")).map(p -> WEB + p.url()).collect(Collectors.toSet()), new HashSet<>(all("<entry[^>]*>.*?<id>(.*?)</id>", s)));
+        assertTrue(body(h.get("/").ok()).contains("type=\"application/atom+xml\""));
     }
 
     @Test void 站点地图和抓取规则() {

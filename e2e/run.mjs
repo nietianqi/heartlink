@@ -57,9 +57,14 @@ const flows = {
     await a.goto('/u/9');
     await a.click('喜欢');
     await a.see('已喜欢小雨');
+    await a.goto('/trust'); // 离开 App，配对时收不到弹窗
     await b.goto('/u/1');
     await b.click('喜欢');
     await b.until(`/配对|去聊天/.test(document.body.innerText)`); // 互相喜欢后可以聊天
+    await a.goto('/chat/' + await a.ev(`fetch('/api/threads').then((r)=>r.json()).then((d)=>[...d.fresh, ...d.list].find((t)=>t.peer?.name==='小雨').id)`)); // 从通知直接点进聊天
+    await a.until(`document.querySelector('textarea')&&!document.querySelector('.mat')`, 5000, '配对弹窗没有盖住聊天');
+    await a.ev(`new Promise((r)=>setTimeout(r,600))`);
+    same(await a.ev(`!!document.querySelector('.mat')`), false, '聊天页上有配对弹窗');
     await a.goto('/chat');
     await a.click('小雨');
     await b.goto('/chat');

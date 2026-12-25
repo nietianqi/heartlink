@@ -31,6 +31,8 @@ try {
   await a.see('红叶很好看');
   await say(b, '对了，我最近做投资收益不错，要不要一起？');
   await a.see('要不要一起');
+  await a.see('可能涉及投资推销');
+  await a.until(`!document.querySelector('.mat')`, 5000, '没有弹窗盖住聊天');
   await a.ev('document.activeElement.blur()');
   await a.shot(path.join(PUB, 'shots/chat.webp'));
 

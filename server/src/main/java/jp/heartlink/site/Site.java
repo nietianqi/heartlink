@@ -110,6 +110,7 @@ public class Site {
         if (!indexable()) s.setHeader("X-Robots-Tag", "noindex, nofollow");
         if (path.equals("/robots.txt")) { send(q, s, "text/plain", robots()); return true; }
         if (path.equals("/sitemap.xml")) { send(q, s, "application/xml", sitemap()); return true; }
+        if (path.equals("/feed.xml")) { send(q, s, "application/atom+xml", feed()); return true; }
         String key = props.seo().indexnow();
         if (!key.isEmpty() && path.equals("/" + key + ".txt")) { send(q, s, "text/plain", key); return true; }
         if (path.length() > 1 && path.endsWith("/")) { // 只对确实存在的地址去掉末尾的斜杠，避免变成任意跳转
@@ -207,6 +208,15 @@ public class Site {
         return x.append("</urlset>\n").toString();
     }
 
+    /** 文章的订阅源（Atom）。搜索引擎和阅读器用它更快发现新文章和更新。 */
+    private String feed() {
+        refresh(false);
+        List<Page> l = pages.values().stream().filter(p -> p.type.equals("article")).sorted(Comparator.comparing((Page p) -> modified.get(p.url())).reversed()).toList();
+        StringBuilder x = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"zh-Hans\">\n<title>HeartLink 文章</title>\n<id>").append(base).append("/feed.xml</id>\n<link rel=\"self\" href=\"").append(base).append("/feed.xml\"/>\n<link href=\"").append(base).append("/articles\"/>\n<updated>").append(modified.get(l.getFirst().url())).append("T00:00:00+09:00</updated>\n<author><name>HeartLink 编辑部</name></author>\n");
+        for (Page p : l) x.append("<entry xml:lang=\"").append(p.code()).append("\"><title>").append(esc(p.title)).append("</title><id>").append(abs(p.url())).append("</id><link href=\"").append(abs(p.url())).append("\"/><published>").append(p.published).append("T00:00:00+09:00</published><updated>").append(modified.get(p.url())).append("T00:00:00+09:00</updated><summary>").append(esc(p.desc)).append("</summary></entry>\n");
+        return x.append("</feed>\n").toString();
+    }
+
     private String abs(String url) { return url.equals("/") ? base + "/" : base + url; }
 
     /** 中文、日文互为对应页面；只有一种语言的页面不输出。 */
@@ -297,19 +307,31 @@ public class Site {
 
     private String block(Page p, String name) {
         boolean ja = p.ja();
+        if (name.startsWith("pick ")) return Arrays.stream(name.substring(5).split(" ")).map(x -> card(pick(p, x), "<span>" + esc(pick(p, x).desc) + "</span>")).collect(Collectors.joining("", "<ul class=\"cards\">", "</ul>"));
         return switch (name) {
             // 欢迎页的三条说明，后台可改
             case "points" -> cfg.maps("welcome.points").stream().map(x -> "<li><b>" + esc((String) x.get("title")) + "</b><span>" + esc((String) x.get("text")) + "</span></li>").collect(Collectors.joining("", "<ul class=\"points\">", "</ul>"));
-            case "articles" -> of("article", p.lang).stream().map(x -> card(x, "<span>" + esc(x.desc) + "</span>")).collect(Collectors.joining("", "<ul class=\"cards\">", "</ul>"));
-            case "articles 4" -> of("article", p.lang).stream().limit(4).map(x -> card(x, "<span>" + esc(x.desc) + "</span>")).collect(Collectors.joining("", "<ul class=\"cards\">", "</ul>"));
             case "areas" -> of("area", p.lang).stream().map(x -> "<li><a href=\"" + x.url() + "\"><b>" + esc(x.name) + "</b><span>" + (open(x) ? "已开放" : "可登记候补") + "</span></a></li>").collect(Collectors.joining("", "<ul class=\"cards areas\">", "</ul>"));
             case "status" -> open(p) ? "<p class=\"ok\">" + esc(p.name) + "已开放注册。</p>" : "<p class=\"note\">" + esc(p.name) + "还没有开放。现在可以登记候补，开放时会通知你。</p>";
-            case "related" -> of(p.type, p.lang).stream().filter(x -> x != p).limit(3).map(x -> card(x, "")).collect(Collectors.joining("", "<ul class=\"links\">", "</ul>"));
+            case "related" -> related(p).stream().map(x -> card(x, "")).collect(Collectors.joining("", "<ul class=\"links\">", "</ul>"));
             case "nav" -> menu(p.lang).stream().map(x -> "<li><a href=\"" + x.url() + "\">" + esc(x.name) + "</a></li>").collect(Collectors.joining("", "<ul class=\"links\">", "</ul>"));
             case "law" -> law(ja);
             case "company" -> company(ja);
             default -> throw new IllegalArgumentException(p.url() + " 里有未知区块 " + name);
         };
+    }
+
+    private Page pick(Page p, String slug) {
+        Page x = pages.get((p.ja() ? "/ja" : "") + "/articles/" + slug);
+        if (x == null) throw new IllegalArgumentException(p.url() + " 指定的文章不存在：" + slug);
+        return x;
+    }
+
+    /** 同类页面里排在后面的三个，到末尾再从头开始。主题相近的文章 order 相邻，这样每篇都会被推荐到。 */
+    private List<Page> related(Page p) {
+        List<Page> l = of(p.type, p.lang);
+        int at = l.indexOf(p);
+        return java.util.stream.IntStream.rangeClosed(1, Math.min(3, l.size() - 1)).mapToObj(k -> l.get((at + k) % l.size())).toList();
     }
 
     private boolean open(Page area) { return cfg.strings("openPrefs").contains(area.name); }
@@ -358,10 +380,13 @@ public class Site {
             }
             b.append("<h1>").append(esc(p.h1)).append("</h1>");
             if (!p.lead.isEmpty()) b.append("<p class=\"lead\">").append(fill(p, p.lead)).append("</p>");
-            if (p.type.equals("article")) b.append("<p class=\"by\">HeartLink 编辑部　发布于 <time datetime=\"").append(p.published).append("\">").append(day(p.published)).append("</time>　资料核对于 <time datetime=\"").append(p.checked).append("\">").append(day(p.checked)).append("</time></p>");
-            if (p.type.equals("article") && toc.size() > 2) b.append("<nav class=\"toc\" aria-label=\"目录\"><b>本文内容</b><ol>").append(toc.stream().map(t -> "<li><a href=\"#" + t[0] + "\">" + t[1] + "</a></li>").collect(Collectors.joining())).append("</ol></nav>");
+            if (p.type.equals("article")) b.append("<p class=\"by\">").append(ja ? "HeartLink 編集部　公開日 " : "HeartLink 编辑部　发布于 ").append(time(p.published, ja)).append(ja ? "　資料の確認日 " : "　资料核对于 ").append(time(p.checked, ja)).append("</p>");
+            if (p.type.equals("article") && toc.size() > 2) b.append("<nav class=\"toc\" aria-label=\"" + (ja ? "目次\"><b>この記事の内容" : "目录\"><b>本文内容") + "</b><ol>").append(toc.stream().map(t -> "<li><a href=\"#" + t[0] + "\">" + t[1] + "</a></li>").collect(Collectors.joining())).append("</ol></nav>");
             b.append(body);
-            if (p.type.equals("article")) b.append("<p class=\"note\">本文是一般信息，不是法律意见。手续和金额以主管机关的最新说明为准；发现内容过时，请<a href=\"/about\">告诉我们</a>。</p><h2 class=\"more\">其他文章</h2>").append(block(p, "related"));
+            if (p.type.equals("article")) {
+                b.append("<p class=\"note\">").append(ja ? "この記事は一般的な情報で、法律上の助言ではありません。手続きや金額は、必ず担当機関の最新の案内をご確認ください。内容が古くなっている場合は、<a href=\"/ja/about\">お知らせください</a>。" : "本文是一般信息，不是法律意见。手续和金额以主管机关的最新说明为准；发现内容过时，请<a href=\"/about\">告诉我们</a>。").append("</p>");
+                if (of(p.type, p.lang).size() > 1) b.append("<h2 class=\"more\">").append(ja ? "ほかの記事" : "其他文章").append("</h2>").append(block(p, "related"));
+            }
             main = b.append("</div>").toString();
             if (!p.type.equals("legal") && !p.type.equals("none")) main += "<section class=\"end\"><div class=\"wrap\"><h2>" + (ja ? "真剣に結婚を考える方のために" : "认真找，从真实资料开始") + "</h2><p>" + (ja ? "登録は無料です。18歳未満の方は利用できません。" : "注册免费。未满 18 岁禁止使用。") + "</p><a class=\"btn\" href=\"" + join(p) + "\">" + (ja ? "無料で登録する" : "免费注册") + "</a></div></section>";
         }
@@ -381,7 +406,7 @@ public class Site {
             }
             h.append("<script type=\"application/ld+json\">").append(Json.str(ld(p, body, crumbs, og)).replace("<", "\\u003c")).append("</script>\n");
         }
-        h.append("<meta name=\"theme-color\" content=\"#ffffff\">\n<meta name=\"format-detection\" content=\"telephone=no\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" href=\"/icons/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n<style>").append(css).append("</style>\n</head>\n<body>\n");
+        h.append("<meta name=\"theme-color\" content=\"#ffffff\">\n<meta name=\"format-detection\" content=\"telephone=no\">\n<link rel=\"alternate\" type=\"application/atom+xml\" title=\"HeartLink 文章\" href=\"/feed.xml\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" href=\"/icons/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n<style>").append(css).append("</style>\n</head>\n<body>\n");
         List<Page> menu = menu(p.lang);
         String links = menu.stream().map(x -> "<a href=\"" + x.url() + "\"" + (x == p ? " aria-current=\"page\"" : "") + ">" + esc(x.name) + "</a>").collect(Collectors.joining());
         Page other = pages.get(ja ? p.path : p.path.equals("/") ? "/ja" : "/ja" + p.path);
@@ -390,7 +415,8 @@ public class Site {
             .append("<a class=\"btn s\" href=\"").append(join(p.type.equals("none") ? pages.get(ja ? "/ja" : "/") : p)).append("\">").append(ja ? "登録／ログイン" : "注册／登录").append("</a><details class=\"menu\"><summary aria-label=\"").append(ja ? "メニューを開く" : "打开菜单").append("\"><span></span></summary><div>").append(links).append(lang).append("</div></details></div></header>\n<main id=\"main\">")
             .append(main).append("</main>\n<footer><div class=\"wrap\"><p class=\"age\">").append(ja ? "18歳未満の方は利用できません" : "未满 18 岁禁止使用（18歳未満利用禁止）").append("</p><div class=\"cols\">");
         column(h, ja ? "サービス" : "服务", menu.stream().filter(x -> !x.path.equals("/areas") && !x.path.equals("/articles")).toList(), p);
-        if (!ja) { column(h, "开放地区", of("area", "zh"), p); column(h, "文章", of("article", "zh"), p); }
+        if (!ja) column(h, "开放地区", of("area", "zh"), p);
+        column(h, ja ? "記事" : "文章", of("article", p.lang), p);
         List<Page> about = new ArrayList<>();
         about.add(pages.get(u.apply("/about")));
         about.addAll(of("legal", p.lang));
@@ -416,7 +442,7 @@ public class Site {
         return l;
     }
 
-    private static String day(String iso) { LocalDate d = LocalDate.parse(iso); return d.getYear() + " 年 " + d.getMonthValue() + " 月 " + d.getDayOfMonth() + " 日"; }
+    private static String time(String iso, boolean ja) { LocalDate d = LocalDate.parse(iso); return "<time datetime=\"" + iso + "\">" + (ja ? d.getYear() + "年" + d.getMonthValue() + "月" + d.getDayOfMonth() + "日" : d.getYear() + " 年 " + d.getMonthValue() + " 月 " + d.getDayOfMonth() + " 日") + "</time>"; }
 
     // ---------------------------------------------------------------- 结构化数据（只写页面上看得到的、真实的内容）
     private Object ld(Page p, String body, List<Page> crumbs, String og) {
@@ -450,7 +476,7 @@ public class Site {
         if (p.type.equals("article")) {
             List<String> cites = Pattern.compile("<a rel=\"cite\" href=\"([^\"]+)\"").matcher(body).results().map(m -> m.group(1).replace("&amp;", "&")).distinct().toList();
             Map<String, Object> a = Json.map("@type", "Article", "@id", url + "#article", "headline", p.h1, "description", p.desc, "image", List.of(og), "datePublished", p.published + "T00:00:00+09:00", "dateModified", modified.get(p.url()) + "T00:00:00+09:00",
-                "author", Json.map("@type", "Organization", "name", "HeartLink 编辑部", "url", base + "/about"), "publisher", Json.map("@id", base + "/#org"), "mainEntityOfPage", Json.map("@id", url + "#page"), "inLanguage", p.code());
+                "author", Json.map("@type", "Organization", "name", p.ja() ? "HeartLink 編集部" : "HeartLink 编辑部", "url", base + (p.ja() ? "/ja/about" : "/about")), "publisher", Json.map("@id", base + "/#org"), "mainEntityOfPage", Json.map("@id", url + "#page"), "inLanguage", p.code());
             if (!cites.isEmpty()) a.put("citation", cites);
             g.add(a);
         }

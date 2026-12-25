@@ -30,9 +30,10 @@ function Nav() {
   );
 }
 
-/** 互相喜欢时弹出的全屏页（M01）。 */
+/** 互相喜欢时弹出的全屏页（M01）。已经打开和这个人的聊天时（比如从通知点进来）不弹，免得盖住消息。 */
 function MatchModal() {
-  const { match, setMatch, me, reload } = useApp(), nav = useNavigate();
+  const { match, setMatch, me, reload } = useApp(), nav = useNavigate(), here = useLocation().pathname === '/chat/' + match?.threadId;
+  useEffect(() => { if (here) setMatch(null); }, [here]); // eslint-disable-line
   useEffect(() => {
     if (!match) return;
     api.post(`/matches/${match.id}/seen`).then(() => reload()).catch(() => {});
@@ -40,7 +41,7 @@ function MatchModal() {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [match?.id]); // eslint-disable-line
-  if (!match) return null;
+  if (!match || here) return null;
   const go = (text = '') => { setMatch(null); nav('/chat/' + match.threadId, { state: { text } }); };
   return (
     <div className="mat" role="dialog" aria-modal="true" aria-label="配对成功">

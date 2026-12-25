@@ -5,6 +5,7 @@ import jakarta.servlet.http.*;
 import jp.heartlink.admin.StaffInterceptor;
 import jp.heartlink.auth.MemberInterceptor;
 import jp.heartlink.site.Site;
+import org.apache.catalina.connector.ClientAbortException;
 import org.apache.catalina.connector.Connector;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -18,6 +19,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
@@ -164,6 +166,8 @@ public class WebConfig implements WebMvcConfigurer {
         @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
         ResponseEntity<Object> bad(Exception e) { return of(400, "invalid", "请求格式不正确", null); }
         @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class, HttpRequestMethodNotSupportedException.class}) ResponseEntity<Object> none(Exception e) { return of(404, "not_found", "接口不存在", null); }
+        /** 内容还没传完，对方就关掉或离开了页面。不是服务器出错，不记日志；连接已断，也不用回复。 */
+        @ExceptionHandler({AsyncRequestNotUsableException.class, ClientAbortException.class}) void left(IOException e, HttpServletResponse s) {}
         @ExceptionHandler ResponseEntity<Object> any(Exception e) {
             String id = Crypto.hex(4);
             LoggerFactory.getLogger("jp.heartlink.error").error("[{}] 未处理的异常", id, e);
