@@ -18,7 +18,7 @@ export function Members() {
   </Page>;
 }
 
-const INFO: [string, string, string?][] = [['height', '身高'], ['education', '学历', 'education'], ['income', '年收入', 'income'], ['marriage', '婚史', 'marriage'], ['hasChildren', '子女', 'hasChildren'], ['yearsInJapan', '在日年数'], ['stayPlan', '在留打算', 'stayPlan'], ['hometown', '家乡'], ['smoking', '吸烟', 'smoking'], ['drinking', '饮酒', 'drinking'], ['marryWhen', '结婚时间', 'marryWhen'], ['acceptChildren', '对方有子女', 'acceptChildren']];
+const INFO: [string, string, string?][] = [['height', '身高'], ['education', '学历', 'education'], ['income', '年收入', 'income'], ['marriage', '婚史', 'marriage'], ['hasChildren', '子女', 'hasChildren'], ['yearsInJapan', '在日年数'], ['stayPlan', '在留打算', 'stayPlan'], ['japanese', '日语水平', 'japanese'], ['hometown', '家乡'], ['smoking', '吸烟', 'smoking'], ['drinking', '饮酒', 'drinking'], ['marryWhen', '结婚时间', 'marryWhen'], ['acceptChildren', '对方有子女', 'acceptChildren']];
 const SUB: Record<string, string> = { active: '生效中', grace: '扣款失败，宽限中', ended: '已结束', pending: '待付款', refunded: '已退款' };
 const flat = (o: any) => Object.entries(o ?? {}).filter(([, v]) => v !== null && v !== '' && v !== false).map(([k, v]) => `${({ note: '说明', reason: '理由', blockIds: '禁止再注册', notifyPeers: '通知聊过的会员', before: '改前', after: '改后', gender: '性别', birthDate: '出生日期' } as any)[k] ?? k}：${v === true ? '是' : typeof v === 'object' ? JSON.stringify(v) : v}`).join('；');
 
@@ -57,6 +57,7 @@ function Detail({ d, reload }: { d: any; reload: () => Promise<void> }) {
           </Card>
           <Card t="认证" e={can(me, 'support') && d.ageStatus !== 'approved' && d.gender && !gone && <button className="link" onClick={() => setAsk('correct')}>更正性别、生日</button>}>
             <KV k="年龄确认"><St m={PSTAT} v={d.ageStatus} /></KV>{d.badges.length > 0 && <KV k="标记">{d.badges.join('、')}</KV>}
+            {d.certs.map((c: any, i: number) => <KV key={'c' + i} k={label('certKind', c.kind)}>{PSTAT[c.status]?.[0] ?? '已作废'}{c.issuedOn && ' · ' + ymd(c.issuedOn) + '开具'}{c.reason && '：' + c.reason}{c.decidedAt && <span className="mu"> {md(c.decidedAt)}</span>}</KV>)}
             {d.ageChecks.map((a: any, i: number) => <KV key={i} k={'第 ' + a.attempt + ' 次'}>{label('docType', a.docType)} · {PSTAT[a.status]?.[0]}{a.reason && '：' + a.reason}{a.decidedAt && <span className="mu"> {md(a.decidedAt)}</span>}</KV>)}
           </Card>
           <Card t="会员订阅">{d.subscriptions.length ? d.subscriptions.map((s: any, i: number) => <KV key={i} k={s.plan === 'MM' ? '红娘服务' : s.plan}>{SUB[s.status]} · 到 {md(s.periodEnd)}{s.status === 'active' && (s.autoRenew ? '，自动续费' : '，不续费')}</KV>) : <p className="mu">{can(me, 'support', 'ops', 'finance') ? '没有订阅' : '当前 ' + (d.plan === 'FREE' ? '普通会员' : d.plan)}</p>}</Card>

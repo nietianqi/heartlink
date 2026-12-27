@@ -1,7 +1,7 @@
 package jp.heartlink.jobs;
 
 import jp.heartlink.billing.Billing;
-import jp.heartlink.chat.ChatService;
+import jp.heartlink.chat.*;
 import jp.heartlink.common.*;
 import jp.heartlink.discover.*;
 import jp.heartlink.matchmaker.MmService;
@@ -29,13 +29,14 @@ public class Jobs {
     private final Billing billing;
     private final MmService mm;
     private final ChatService chat;
+    private final DatePlans dates;
     private final Notifier notifier;
     private final Outbox outbox;
     private final Storage storage;
     private final Site site;
 
-    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, ChatService chat, Notifier notifier, Outbox outbox, Storage storage, Site site) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.chat = chat; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
+    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, ChatService chat, DatePlans dates, Notifier notifier, Outbox outbox, Storage storage, Site site) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.chat = chat; this.dates = dates; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
     }
 
     private interface Task { void run() throws Exception; }
@@ -72,6 +73,8 @@ public class Jobs {
         daily("search-engines", LocalTime.of(4, 0), today, site::announce);
         daily("likes-digest", LocalTime.of(20, 0), today, this::likesDigest);
         daily("meeting-reminder", LocalTime.of(18, 0), today, mm::remindMeetings);
+        daily("date-reminder", LocalTime.of(18, 0), today, dates::remind);
+        daily("date-after", LocalTime.of(12, 0), today, dates::after);
         safe("review-alert", this::reviewAlert);
     }
 
@@ -101,6 +104,11 @@ public class Jobs {
             storage.delete(Storage.Bucket.IDS, r.str("frontKey"));
             storage.delete(Storage.Bucket.IDS, r.str("selfieKey"));
             db.exec("update age_checks set images_deleted_at=?, front_key=null, selfie_key=null where id=?", now, r.lng("id"));
+        }
+        for (Row r : db.list("select id,file_keys,id_key from certs where (decided_at<? or status='canceled') and images_deleted_at is null", now.minusDays(cfg.i("review.idImageDays")))) {
+            r.strings("fileKeys").forEach(k -> storage.delete(Storage.Bucket.IDS, k));
+            storage.delete(Storage.Bucket.IDS, r.str("idKey"));
+            db.exec("update certs set images_deleted_at=?, file_keys='[]', id_key=null where id=?", now, r.lng("id"));
         }
         db.exec("delete from otps where created_at<?", now.minusDays(2));
         db.exec("delete from otp_attempts where created_at<?", now.minusDays(1));

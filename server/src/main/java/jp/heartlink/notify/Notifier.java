@@ -57,7 +57,16 @@ public class Notifier {
         TPL.put("delete_requested", t("账号将在 7 天后注销", "账号将于 {date} 注销，期间登录即可撤回。", "e", "account"));
         TPL.put("deleted", t("账号已注销", "你的账号已注销，资料、照片和聊天记录已删除。", "e", "account"));
         TPL.put("waitlist_open", t("可以继续注册了", "你排队的名额已开放，请在 7 天内登录 HeartLink 完成注册。", "ie", "account"));
-        TPL.put("edu_ok", t("认证已通过", "你的{what}已通过。", "ip", "account"));
+        TPL.put("cert_ok", t("证明已通过审核", "你的{what}已通过审核，标识已经显示在你的资料上。", "ip", "account"));
+        TPL.put("cert_reject", t("证明没有通过审核", "你的{what}没有通过：{reason}。可以重新提交。", "ipe", "account"));
+        TPL.put("meet_both", t("你们都想见面了", "你和{name}都想见面。去聊天里约个时间和地点吧。", "ip", "match"));
+        TPL.put("date_new", t("想约你见面", "{name}想约你见面：{time}。请在聊天里回复。", "ip", "match"));
+        TPL.put("date_yes", t("见面约好了", "{name}同意了：{time}，{place}。请约在人多的公共场所，不要借钱或转账。", "ip", "match"));
+        TPL.put("date_no", t("这次没有约成", "{name}这次不方便，可以在聊天里再约别的时间。", "ip", "match"));
+        TPL.put("date_off", t("见面取消了", "{name}取消了 {time} 的见面。", "ipe", "match"));
+        TPL.put("date_end", t("见面取消了", "原定 {time} 的见面已取消，请不要前往。", "ipe", "match"));
+        TPL.put("date_remind", t("明天见面", "明天 {time} 和{name}见面，地点：{place}。出门前把行程告诉朋友。", "ip", "match"));
+        TPL.put("date_after", t("见面怎么样", "昨天和{name}的见面怎么样？告诉我们，只有你自己能看到。", "ip", "match"));
     }
 
     private final Db db;
@@ -79,15 +88,17 @@ public class Notifier {
             if (m.get("title") instanceof String s && !s.isBlank()) title = s;
             if (m.get("body") instanceof String s && !s.isBlank()) body = s;
         }
-        for (Map.Entry<String, Object> e : Json.map(vars).entrySet()) body = body.replace("{" + e.getKey() + "}", String.valueOf(e.getValue()));
-        if (text != null) body = text;
+        Map<String, Object> v = Json.map(vars);
+        String tpl = body;
+        body = text != null ? text : Lang.fill("zh", tpl, v); // 站内通知存中文，看的时候再按界面语言翻译
         LocalDateTime now = clock.now();
         if (t.inApp) {
             db.exec("insert into notifications(user_id,type,title,body,link,created_at) values(?,?,?,?,?,?)", userId, type, title, body, link, now);
             realtime.to(userId, Json.map("t", "notice", "type", type));
         }
-        Row u = db.one("select email_enc, settings from users where id=?", userId);
+        Row u = db.one("select email_enc, settings, lang from users where id=?", userId);
         if (u == null) return;
+        if ("ja".equals(u.str("lang"))) { title = Lang.ja(title); if (text == null) body = Lang.fill("ja", tpl, v); }
         if (t.push && pushOn(u.obj("settings"), t.group) && db.exists("select 1 from push_subs where user_id=?", userId))
             queue("push", userId, null, type, title, body, link, t.night ? now : afterQuiet(now));
         if (t.email && u.has("emailEnc")) queue("email", userId, u.str("emailEnc"), type, "【HeartLink】" + title, body, link, now);

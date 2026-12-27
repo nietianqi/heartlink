@@ -45,6 +45,7 @@ public class MemberAdminController {
             todo(l, "待审照片", "/reviews?kind=photo", "select count(*) n, min(created_at) t from reviews where status='pending' and kind='photo'");
             todo(l, "待审资料", "/reviews?kind=profile", "select count(*) n, min(created_at) t from reviews where status='pending' and kind='profile'");
             todo(l, "待审证件", "/reviews?kind=age", "select count(*) n, min(created_at) t from age_checks where status='reviewing'");
+            todo(l, "待审证明", "/reviews?kind=cert", "select count(*) n, min(c.created_at) t from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open'");
             todo(l, "待处理举报", "/reports", "select count(*) n, min(created_at) t from reports where status in ('open','working')");
             todo(l, "待复核申诉", "/reports?tab=appeal", "select count(*) n, min(appeal_at) t from reports where status='appealing' and decided_by<>?", s.id());
         }
@@ -95,16 +96,17 @@ public class MemberAdminController {
         Row u = db.one("select * from users where id=?", id);
         if (u == null) throw ApiException.notFound();
         Row p = db.one("select * from profiles where user_id=?", id);
-        if (p != null) p.without("companyEnc", "companyKey", "userId", "draft");
+        if (p != null) p.without("companyEnc", "companyKey", "userId", "draft", "answers");
         boolean orders = s.is(Role.SUPPORT, Role.OPS, Role.FINANCE);
         audit.log(s, "查看会员", u.str("memberNo"));
         return Json.map("id", id, "no", u.str("memberNo"), "status", u.str("status"), "gender", u.str("gender"), "birthDate", u.date("birthDate"), "age", u.has("birthDate") ? AppClock.age(u.date("birthDate"), clock.today()) : null, "pref", u.str("pref"), "city", u.str("city"),
             "phone", u.has("phoneEnc") ? Otp.mask("sms", crypto.dec(u.str("phoneEnc"))) : null, "email", u.has("emailEnc") ? Otp.mask("email", crypto.dec(u.str("emailEnc"))) : null,
             "profileStatus", u.str("profileStatus"), "ageStatus", u.str("ageStatus"), "verifiedAt", u.time("verifiedAt"), "paused", u.bool("paused"), "restrict", u.i("restrictLevel"), "restrictUntil", u.time("restrictUntil"), "restrictReason", u.str("restrictReason"),
-            "badges", Cards.badges(u), "createdAt", u.time("createdAt"), "lastActiveAt", u.time("lastActiveAt"), "profile", p, "photos", db.list("select id,status from photos where user_id=? order by pos,id", id),
+            "badges", Cards.badges(u, clock.today()), "createdAt", u.time("createdAt"), "lastActiveAt", u.time("lastActiveAt"), "profile", p, "photos", db.list("select id,status from photos where user_id=? order by pos,id", id),
             "plan", plans.of(id).tier(), "subscriptions", orders ? db.list("select plan,status,price,period_start,period_end,auto_renew from subscriptions where user_id=? order by id desc", id) : List.of(),
             "orders", orders ? db.list("select id,no,item,amount,status,paid_at,created_at,refunded_amount from orders where user_id=? order by id desc limit 50", id) : List.of(),
             "ageChecks", db.list("select doc_type,attempt,status,reason,decided_at from age_checks where user_id=? order by id desc", id),
+            "certs", db.list("select kind,doc_type,status,reason,issued_on,decided_at from certs where user_id=? order by id desc", id),
             "reports", s.is(Role.REVIEWER) ? db.list("select id,no,reason,status,decision,created_at from reports where target_id=? order by id desc", id) : List.of(),
             "logs", db.list("select staff_name,action,detail,created_at from audit_logs where target=? order by id desc limit 50", u.str("memberNo")));
     }

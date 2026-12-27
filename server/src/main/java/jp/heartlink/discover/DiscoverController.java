@@ -39,8 +39,10 @@ public class DiscoverController {
         // 先看完列表里的前 5 位，前端每次只需要几张卡片
         List<Long> ids = left.stream().limit(5).map(r -> r.lng("targetId")).toList();
         List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, Object> mine = answers(me.id());
         for (Row r : left.stream().limit(5).toList()) {
             Map<String, Object> c = cards.full(r.lng("targetId"));
+            c.put("values", Values.compare(mine, answers(r.lng("targetId"))));
             c.put("kind", r.str("kind"));
             c.put("likesYou", r.has("liked"));
             c.put("superYou", r.bool("liked"));
@@ -51,8 +53,10 @@ public class DiscoverController {
         boolean undo = k != null && !k.has("undoneAt") && AppClock.appDay(k.time("createdAt")).equals(day);
         if (!ids.isEmpty()) db.exec("insert into events(name,user_id,gender,props,created_at) values('rec_viewed',?,?,'{}',?)", me.id(), me.gender(), clock.now());
         return Json.map("cards", out, "left", left.size(), "total", all.size(), "canUndo", undo, "plan", plans.summary(me.id()), "extra", plans.quota(new Plans.Tier("VIP", null), "recs") - plans.quota(new Plans.Tier("FREE", null), "recs"),
-            "verified", me.verified(), "tier", t.tier());
+            "verified", me.verified(), "tier", t.tier(), "answered", mine.size());
     }
+
+    private Map<String, Object> answers(long id) { return db.one("select answers from profiles where user_id=?", id).obj("answers"); }
 
     @PostMapping("/likes") public Object like(Member me, @RequestBody Body b) { return likes.like(me, b.id("to"), b.flag("super")); }
     @PostMapping("/skips") public Object skip(Member me, @RequestBody Body b) { return likes.skip(me, b.id("to")); }
@@ -76,6 +80,7 @@ public class DiscoverController {
         c.put("liked", db.exists("select 1 from likes where from_id=? and to_id=? and status='active' and expires_at>?", me.id(), id, now));
         Row t = db.one("select t.id from matches m join threads t on t.match_id=m.id where m.a_id=? and m.b_id=? and m.status='active'", Math.min(id, me.id()), Math.max(id, me.id()));
         c.put("threadId", t == null ? null : t.lng("id"));
+        if (id != me.id()) c.put("values", Values.compare(answers(me.id()), answers(id)));
         if (id != me.id()) {
             boolean stealth = Boolean.TRUE.equals(me.r.obj("settings").get("stealth")) && plans.of(me.id()).svip();
             db.exec("insert into profile_views(viewer_id,target_id,day,stealth,viewed_at) values(?,?,?,?,?) on duplicate key update viewed_at=values(viewed_at), stealth=values(stealth)", me.id(), id, clock.appDay(), stealth, now);
@@ -150,6 +155,9 @@ public class DiscoverController {
         f.put("heightMin", h1);
         f.put("heightMax", h2);
         f.put("marryWhen", options(b, "marryWhen"));
+        List<String> certs = b.strings("certs", 3);
+        ApiException.check(certs.stream().allMatch(x -> Dict.has("certKind", x)), "筛选条件无效");
+        f.put("certs", certs);
         for (String k : Filters.ADVANCED) {
             List<String> v = options(b, k);
             if (vip) f.put(k, v);
@@ -167,7 +175,7 @@ public class DiscoverController {
     public Object filters(Member me) {
         Row u = recs.me(me.id());
         Filters f = Filters.of(u, true);
-        return Json.map("ageMin", f.ageMin(), "ageMax", Math.min(80, f.ageMax()), "prefs", f.prefs(), "heightMin", f.heightMin(), "heightMax", f.heightMax(), "marryWhen", f.marryWhen(),
+        return Json.map("ageMin", f.ageMin(), "ageMax", Math.min(80, f.ageMax()), "prefs", f.prefs(), "heightMin", f.heightMin(), "heightMax", f.heightMax(), "marryWhen", f.marryWhen(), "certs", f.certs(),
             "education", f.education(), "income", f.income(), "marriage", f.marriage(), "hasChildren", f.hasChildren(), "smoking", f.smoking(), "vip", plans.of(me.id()).vip());
     }
     @PostMapping("/filters/count")

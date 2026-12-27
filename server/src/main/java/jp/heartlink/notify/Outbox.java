@@ -71,7 +71,7 @@ public class Outbox {
                 m.setFrom(props.mailFrom());
                 m.setTo(crypto.dec(r.str("toEnc")));
                 m.setSubject(r.str("subject"));
-                m.setText(body + (r.has("link") ? "\n\n" + props.baseUrl() + r.str("link") : "") + "\n\n—\nHeartLink\n本邮件由系统自动发送。");
+                m.setText(body + (r.has("link") ? "\n\n" + props.baseUrl() + r.str("link") : "") + "\n\n—\nHeartLink\n本邮件由系统自动发送。／このメールは自動送信です。");
                 mail.send(m);
             }
             case "push" -> {

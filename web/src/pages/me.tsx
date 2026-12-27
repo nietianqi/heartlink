@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../ctx';
-import { dict, label, options } from '../dict';
+import { dict, label, options, words } from '../dict';
+import { L, lang, setLang } from '../i18n';
 import { mdhm, when, ymd } from '../format';
 import { canPrompt, disablePush, enablePush, install, installed, isIOS, onInstallable, pushState, type PushState } from '../pwa';
 import { Avatar, Chips, Confirm, Empty, Err, Field, Head, Ico, Loading, Lock, Range, Row, Sheet, Switch, useBusy, useLoad } from '../ui';
@@ -12,8 +13,8 @@ import { PaySheet } from './discover';
 
 /** P01 我的 */
 export function MePage() {
-  const { me, pub } = useApp(), b = me.badges, beta = me.plan?.beta, t = me.plan?.tier, [p] = useLoad(() => api.get('/profile')), browse = me.stage === 'active' || me.stage === 'need_age', [info, setInfo] = useState('');
-  const cert: [string, boolean, string][] = [['年龄确认', b.age, '/age'], ['真人认证', b.live, b.age ? '' : '/age'], ['学历认证', b.edu, ''], ['收入认证', b.income, '']];
+  const { me, pub } = useApp(), b = me.badges, beta = me.plan?.beta, t = me.plan?.tier, [p] = useLoad(() => api.get('/profile')), browse = me.stage === 'active' || me.stage === 'need_age', [info, setInfo] = useState<'' | 'age' | 'live'>('');
+  const cert: [string, string, boolean, string][] = [['age', '年龄确认', b.age, b.age ? '' : '/age'], ['live', '真人认证', b.live, b.age ? '' : '/age'], ['single', '单身证明', b.single, '/certs'], ['education', '学历认证', b.edu, '/certs'], ['income', '收入认证', b.income, '/certs']];
   return (
     <div className="col">
       <h1 className="vh">我的</h1>
@@ -30,10 +31,11 @@ export function MePage() {
         <div className="two" style={{ marginTop: 14 }}><Link className="btn sec s" to="/me/edit">编辑资料</Link>{browse && <Link className="btn sec s" to={'/u/' + me.id}>别人看到的我</Link>}</div>
       </div>
       <div style={{ display: 'flex', padding: '16px 8px', borderBottom: '8px solid #F3F6F5' }}>
-        {cert.map(([n, ok, to]) => { const inner = <><div style={{ width: 42, height: 42, borderRadius: '50%', margin: '0 auto 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: ok ? 'var(--light)' : '#F1F4F3', color: ok ? 'var(--pri)' : '#7F918D' }}><Ico n="shield" /></div>{n}<div style={{ color: ok ? 'var(--ok)' : 'var(--pri)', fontWeight: 700 }}>{ok ? '已认证' : to ? '去认证' : n === '真人认证' ? '未认证' : '即将开放'}</div></>; return ok || !to ? <button key={n} style={{ flex: 1, textAlign: 'center', fontSize: 12 }} onClick={() => setInfo(n)}>{inner}</button> : <Link key={n} to={to} style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'inherit' }}>{inner}</Link>; })}
+        {cert.map(([k, n, ok, to]) => { const inner = <><div style={{ width: 42, height: 42, borderRadius: '50%', margin: '0 auto 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: ok ? 'var(--light)' : '#F1F4F3', color: ok ? 'var(--pri)' : '#7F918D' }}><Ico n="shield" /></div>{n}<div style={{ color: ok ? 'var(--ok)' : 'var(--pri)', fontWeight: 700 }}>{ok ? '已认证' : to ? '去认证' : '未认证'}</div></>; return !to ? <button key={k} style={{ flex: 1, textAlign: 'center', fontSize: 12 }} onClick={() => setInfo(k as 'age')}>{inner}</button> : <Link key={k} to={to} style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'inherit' }}>{inner}</Link>; })}
       </div>
       {!browse && <Link to="/progress" className="ban" style={{ margin: '12px 16px 0' }}><Ico n="clock" s={18} />{me.stage === 'rejected' ? '有内容没有通过审核，点这里修改' : '资料正在审核，点这里看进度'}</Link>}
       {me.plan && <Link className="plancard" style={{ margin: '12px 16px' }} to={beta || t !== 'FREE' ? '/membership' : '/plans'}><div style={{ flex: 1 }}><b>{beta ? '内测会员' : t === 'FREE' ? '普通会员' : t + ' 会员'}</b><div className="xs" style={{ opacity: 0.88 }}>{beta ? '内测期间免费使用全部 VIP 权益' : t === 'FREE' ? '开通 VIP，喜欢不限次数、查看谁喜欢我' : me.plan.until ? `${ymd(me.plan.until)} ${me.plan.autoRenew ? '自动续费' : '到期'}` : ''}</div></div><span className="goldb">{t === 'FREE' && !beta ? '开通' : '管理'}</span></Link>}
+      {browse && <Row to="/values" icon="heart" e={`${me.answered}/12`}>价值观问答</Row>}
       <Row to="/mm" icon="mm">我的红娘服务</Row>
       <Row to="/likes?tab=visitors" icon="eye" e={t === 'FREE' && !beta ? <Lock /> : null}>谁看过我</Row>
       <Row to="/safety" icon="shield">安全中心</Row>
@@ -41,12 +43,12 @@ export function MePage() {
       <Row to="/support" icon="help">帮助与客服</Row>
       {!installed() && <Row to="/install" icon="phone">添加到主屏幕</Row>}
       <p className="mu xs c" style={{ padding: '18px 16px 26px' }}><Link to="/terms">利用规约</Link>　<Link to="/privacy">隐私政策</Link>　<Link to="/law">特定商取引法表记</Link><br />© HeartLink{pub.dev && ' · 开发环境'}</p>
-      {info && <Sheet title={info} onClose={() => setInfo('')}><p className="mu" style={{ fontSize: 14, margin: '6px 0 18px' }}>{{ 年龄确认: '已用证件确认你年满 18 岁。', 真人认证: b.live ? '已核对自拍和证件照片是同一个人。' : '年龄确认时会核对自拍和证件照片。你那次没有核对成功，需要这个标识时请联系客服。', 学历认证: '以后可以上传毕业证明，人工核验后显示标识。目前学历显示为“自述”。', 收入认证: '以后可以上传源泉徴収票等证明，人工核验后显示标识。目前收入显示为“自述”。' }[info]}</p><button className="btn pri" onClick={() => setInfo('')}>知道了</button></Sheet>}
+      {info && <Sheet title={info === 'age' ? '年龄确认' : '真人认证'} onClose={() => setInfo('')}><p className="mu" style={{ fontSize: 14, margin: '6px 0 18px' }}>{info === 'age' ? '已用证件确认你年满 18 岁。' : b.live ? '已核对自拍和证件照片是同一个人。' : '年龄确认时会核对自拍和证件照片。你那次没有核对成功，需要这个标识时请联系客服。'}</p><button className="btn pri" onClick={() => setInfo('')}>知道了</button></Sheet>}
     </div>
   );
 }
 
-const HIDE: [string, string][] = [['height', '身高'], ['education', '学历'], ['occupation', '职业'], ['income', '年收入'], ['marriage', '婚史'], ['stay', '在日年限和计划'], ['hometown', '家乡'], ['smoking', '吸烟和饮酒'], ['acceptChildren', '是否接受对方有子女'], ['marryWhen', '希望何时结婚']];
+const HIDE: [string, string][] = [['height', '身高'], ['education', '学历'], ['occupation', '职业'], ['income', '年收入'], ['marriage', '婚史'], ['stay', '在日年限和计划'], ['languages', '语言'], ['hometown', '家乡'], ['smoking', '吸烟和饮酒'], ['acceptChildren', '是否接受对方有子女'], ['marryWhen', '希望何时结婚']];
 
 export function EditProfile() {
   const { me, pub, fail, toast, reload } = useApp(), [o, load, err, setO] = useLoad(() => api.get('/profile')), [p, setP] = useState<any>(null), [b, run] = useBusy(), nav = useNavigate(), [leave, setLeave] = useState(false);
@@ -54,7 +56,7 @@ export function EditProfile() {
   if (err) return <div className="col"><Head title="编辑资料" back /><Err e={err} retry={load} /></div>;
   if (!p || !o) return <Loading />;
   const s = (k: string) => (v: any) => setP({ ...p, [k]: v }), val = (k: string) => ({ value: p[k] ?? '', onChange: (e: any) => s(k)(e.target.value) });
-  const KEYS = ['nickname', 'occupation', 'bio', 'idealNote', 'hometown', 'height', 'marriage', 'hasChildren', 'education', 'marryWhen', 'income', 'smoking', 'drinking', 'acceptChildren', 'yearsInJapan', 'stayPlan', 'tags', 'hiddenFields', 'idealAgeMin', 'idealAgeMax', 'idealPrefs', 'company'];
+  const KEYS = ['nickname', 'occupation', 'bio', 'idealNote', 'hometown', 'height', 'marriage', 'hasChildren', 'education', 'marryWhen', 'income', 'smoking', 'drinking', 'acceptChildren', 'yearsInJapan', 'stayPlan', 'languages', 'japanese', 'tags', 'hiddenFields', 'idealAgeMin', 'idealAgeMax', 'idealPrefs', 'company'];
   const same = (k: string) => JSON.stringify(p[k] ?? '') === JSON.stringify(o[k] ?? ''), dirty = KEYS.filter((k) => !same(k)), text = dirty.some((k) => ['nickname', 'occupation', 'bio', 'idealNote', 'hometown'].includes(k));
   const lo = p.idealAgeMin ?? Math.max(18, me.age - 8), hi = p.idealAgeMax ?? Math.min(80, me.age + 8);
   const save = () => run(async () => {
@@ -80,25 +82,27 @@ export function EditProfile() {
         <Bio p={p} set={s('bio')} />
         <div className="sec2">基本信息</div>
         <Field label="昵称" req hint="2–12 个字" htmlFor="nk"><input id="nk" className="inp" maxLength={12} {...val('nickname')} /></Field>
-        <div className="kv" style={{ marginBottom: 14 }}><b>不可修改</b><span>{label('gender', p.gender)} · {p.birthDate} · {p.pref} {p.city}<br /><Link className="sm" to="/support">信息有误？联系客服</Link></span></div>
+        <div className="kv" style={{ marginBottom: 14 }}><b>不可修改</b><span>{label('gender', p.gender)} · {p.birthDate} · {L(p.pref)} {L(p.city)}<br /><Link className="sm" to="/support">信息有误？联系客服</Link></span></div>
         <Field label="身高" req htmlFor="ht"><select id="ht" className="inp" value={p.height ?? ''} onChange={(e) => s('height')(+e.target.value)}>{Array.from({ length: 71 }, (_, i) => 140 + i).map((h) => <option key={h} value={h}>{h} cm</option>)}</select></Field>
-        <Field label="婚史" req><Chips group="marriage" value={p.marriage} onChange={s('marriage')} /></Field>
+        <Field label="婚史" req hint={me.badges.single ? '修改后需要重新提交证明' : undefined}><Chips group="marriage" value={p.marriage} onChange={s('marriage')} /></Field>
         <Field label="是否有子女"><Chips group="hasChildren" value={p.hasChildren} onChange={s('hasChildren')} /></Field>
-        <Field label="学历" req hint={me.badges.edu ? '修改后需要重新认证' : undefined}><Chips group="education" value={p.education} onChange={s('education')} /></Field>
-        <Field label="职业" htmlFor="oc"><input id="oc" className="inp" maxLength={20} {...val('occupation')} /></Field>
-        <Field label="年收入" hint="单位：日元"><Chips group="income" value={p.income} onChange={s('income')} /></Field>
-        <Field label="家乡" htmlFor="hm"><input id="hm" className="inp" maxLength={20} placeholder="例如：四川成都" {...val('hometown')} /></Field>
+        <Field label="学历" req hint={me.badges.edu ? '修改后需要重新提交证明' : undefined}><Chips group="education" value={p.education} onChange={s('education')} /></Field>
+        <Field label="职业" htmlFor="oc"><input id="oc" className="inp" maxLength={20} list="jobs" {...val('occupation')} /><datalist id="jobs">{dict.jobs.map((x) => <option key={x} value={L(x)} />)}</datalist></Field>
+        <Field label="年收入" hint={me.badges.income ? '修改后需要重新提交证明' : '单位：日元'}><Chips group="income" value={p.income} onChange={s('income')} /></Field>
+        <Field label="家乡" htmlFor="hm"><input id="hm" className="inp" maxLength={20} placeholder="例如：四川成都" list="homes" {...val('hometown')} /><datalist id="homes">{dict.homes.map((x) => <option key={x} value={L(x)} />)}</datalist></Field>
         <Field label="在日年限" htmlFor="yj"><input id="yj" className="inp" type="number" inputMode="numeric" min={0} max={70} value={p.yearsInJapan ?? ''} onChange={(e) => s('yearsInJapan')(e.target.value === '' ? null : +e.target.value)} /></Field>
         <Field label="以后的打算"><Chips group="stayPlan" value={p.stayPlan} onChange={s('stayPlan')} /></Field>
+        <Field label="会说的语言" hint="可以多选"><Chips multi group="languages" value={p.languages} onChange={s('languages')} /></Field>
+        <Field label="日语水平"><Chips group="japanese" value={p.japanese} onChange={s('japanese')} /></Field>
         <div className="sec2">生活与价值观</div>
         <Field label="希望何时结婚" req><Chips group="marryWhen" value={p.marryWhen} onChange={s('marryWhen')} /></Field>
         <Field label="吸烟"><Chips group="smoking" value={p.smoking} onChange={s('smoking')} /></Field>
         <Field label="饮酒"><Chips group="drinking" value={p.drinking} onChange={s('drinking')} /></Field>
         <Field label="对方有子女"><Chips group="acceptChildren" value={p.acceptChildren} onChange={s('acceptChildren')} /></Field>
-        <Field label="兴趣" hint="最多 8 个"><Chips multi max={8} items={dict.tags.map((t) => [t, t])} value={p.tags} onChange={s('tags')} /></Field>
+        <Field label="兴趣" hint="最多 8 个"><Chips multi max={8} items={words(dict.tags)} value={p.tags} onChange={s('tags')} /></Field>
         <div className="sec2">理想的另一半</div>
         <Field label="年龄范围" value={`${lo}–${hi} 岁`}><Range label="年龄" min={18} max={80} lo={lo} hi={hi} onChange={(a, z) => setP({ ...p, idealAgeMin: a, idealAgeMax: z })} /></Field>
-        <Field label="居住地" hint="不选表示都可以"><Chips multi items={pub.openPrefs.map((x: string) => [x, x])} value={p.idealPrefs} onChange={s('idealPrefs')} /></Field>
+        <Field label="居住地" hint="不选表示都可以"><Chips multi items={words(pub.openPrefs)} value={p.idealPrefs} onChange={s('idealPrefs')} /></Field>
         <Field label="补充说明" hint="最多 200 字" htmlFor="in"><textarea id="in" className="inp" maxLength={200} {...val('idealNote')} /></Field>
         <div className="sec2">不公开的内容</div>
         <Field label="公司名" hint="不会显示给任何会员" htmlFor="co"><input id="co" className="inp" maxLength={60} placeholder="选填，只用于同公司互相隐藏" {...val('company')} /></Field>
@@ -112,7 +116,7 @@ export function EditProfile() {
 
 /** P02 设置与隐私 */
 export function SettingsPage() {
-  const { me, pub, reload, fail, toast } = useApp(), st = me.settings, out = useLogout(), [m, setM] = useState<'' | 'vis' | 'pause' | 'out' | 'svip' | 'city'>(''), [push, setPush] = useState<PushState>('off'), svip = me.plan?.tier === 'SVIP';
+  const { me, pub, reload, fail, toast } = useApp(), st = me.settings, out = useLogout(), [m, setM] = useState<'' | 'vis' | 'pause' | 'out' | 'svip' | 'city' | 'lang'>(''), [push, setPush] = useState<PushState>('off'), svip = me.plan?.tier === 'SVIP';
   useEffect(() => { pushState(pub.vapid).then(setPush).catch(() => {}); }, [pub.vapid]);
   const put = async (b: any) => { try { await api.put('/settings', b); await reload(); } catch (e) { fail(e); } };
   const togglePush = async (v: boolean) => { try { if (v) { if (!(await enablePush(pub.vapid))) toast('没有开启。可以在浏览器设置里允许通知', true); } else await disablePush(); } catch (e) { fail(e); } setPush(await pushState(pub.vapid)); };
@@ -124,7 +128,7 @@ export function SettingsPage() {
       <div className="sec2" style={{ padding: '0 16px' }}>隐私</div>
       <Row onClick={() => setM('vis')} e={st.visibility === 'all' ? '所有认证会员' : '仅我喜欢的人'}>资料可见范围</Row>
       {line('隐身浏览', svip ? <Switch label="隐身浏览" on={st.stealth} onChange={(v) => put({ stealth: v })} /> : <button onClick={() => setM('svip')}><Lock t="SVIP" /></button>, '看别人资料时不留下记录')}
-      <Row onClick={() => (svip ? setM('city') : setM('svip'))} e={svip ? st.travelPref ?? '未开启' : <Lock t="SVIP" />}>切换城市</Row>
+      <Row onClick={() => (svip ? setM('city') : setM('svip'))} e={svip ? L(st.travelPref) || '未开启' : <Lock t="SVIP" />}>切换城市</Row>
       <Row to="/settings/companies" e={st.companyCount ? st.companyCount + ' 家' : ''}>不让这些公司的人看到我</Row>
       <Row to="/settings/blocks" e={st.blockCount ? st.blockCount + ' 人' : ''}>屏蔽列表</Row>
       <div className="sec2" style={{ padding: '0 16px' }}>通知</div>
@@ -140,10 +144,12 @@ export function SettingsPage() {
       <Row onClick={() => setM('pause')} e={me.paused ? '已暂停' : ''}>{me.paused ? '恢复展示资料' : '暂停资料（休息一下）'}</Row>
       <Row onClick={() => setM('out')}>退出登录</Row>
       <div className="sec2" style={{ padding: '0 16px' }}>关于</div>
+      <Row onClick={() => setM('lang')} e={lang === 'ja' ? '日本語' : '中文'}>界面语言</Row>
       <Row to="/terms">利用规约</Row><Row to="/privacy">隐私政策</Row><Row to="/community">社区准则</Row><Row to="/law">特定商取引法表记</Row>
       <div className="pad"><Link className="btn dan" to="/settings/delete">注销账号</Link><p className="mu xs" style={{ marginTop: 8 }}>注销后 7 天内可以撤回；有效订阅须先取消自动续费。</p></div>
       {m === 'vis' && <Sheet title="谁可以看到我的资料" onClose={() => setM('')}><div role="radiogroup" style={{ marginTop: 12 }}>{[['all', '所有认证会员', '会出现在合适的人的推荐里'], ['liked', '仅我喜欢的人', '不会出现在别人的推荐里，只有你喜欢过的人能看到']].map(([k, t, d]) => <button key={k} className="opt" role="radio" aria-checked={st.visibility === k} onClick={async () => { await put({ visibility: k }); setM(''); }}><span className="rad" /><span><b>{t}</b><br /><span className="mu">{d}</span></span></button>)}</div></Sheet>}
-      {m === 'city' && <Sheet title="切换城市" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>选择后，从明天起按这个地区推荐。你的资料仍显示真实居住地。</p><Chips items={[['', '不切换'], ...pub.openPrefs.map((x: string) => [x, x] as [string, string])]} value={st.travelPref ?? ''} onChange={async (v) => { await put({ travelPref: v || null }); setM(''); }} /></Sheet>}
+      {m === 'lang' && <Sheet title="界面语言" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>第一次打开时按手机或浏览器的语言选择。通知和邮件也用这里选的语言；会员自己写的内容不翻译。</p><Chips items={[['zh', '中文'], ['ja', '日本語']]} value={lang} onChange={(v) => (v === lang ? setM('') : setLang(v))} /></Sheet>}
+      {m === 'city' && <Sheet title="切换城市" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>选择后，从明天起按这个地区推荐。你的资料仍显示真实居住地。</p><Chips items={[['', '不切换'], ...words(pub.openPrefs)]} value={st.travelPref ?? ''} onChange={async (v) => { await put({ travelPref: v || null }); setM(''); }} /></Sheet>}
       {m === 'svip' && <PaySheet title="这是 SVIP 权益" text="开通 SVIP 后，可以隐身浏览、切换城市、查看消息是否已读，每天还有精选推荐。" onClose={() => setM('')} />}
       {m === 'pause' && <Confirm title={me.paused ? '恢复展示资料？' : '暂停展示资料？'} text={me.paused ? '恢复后，你会重新出现在别人的推荐里。' : '暂停后不会出现在别人的推荐里，已有的对话还可以继续。会员订阅不会自动停止扣款，需要时请在会员管理里取消续费。'} yes={me.paused ? '恢复' : '暂停'} onClose={() => setM('')} onYes={async () => { try { await api.post('/account/pause', { paused: !me.paused }); await reload(); toast(me.paused ? '已恢复' : '已暂停'); } catch (e) { fail(e); } setM(''); }} />}
       {m === 'out' && <Confirm title="退出登录？" yes="退出" onClose={() => setM('')} onYes={beforeOut} />}

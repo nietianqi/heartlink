@@ -122,7 +122,7 @@ abstract class TestBase {
     }
 
     Res register(Http h, String gender, int age, String pref) {
-        return h.post("/api/auth/register", "adult", true, "single", true, "resident", true, "gender", gender, "birthDate", clock.today().minusYears(age).minusDays(10).toString(), "pref", pref, "city", pref.equals("东京都") ? "江东区" : null);
+        return h.post("/api/auth/register", "adult", true, "single", true, "resident", true, "gender", gender, "birthDate", clock.today().minusYears(age).minusDays(10).toString(), "pref", pref, "city", pref.equals("东京都") ? "江东区" : jp.heartlink.common.Dict.prefs().get(pref).getFirst());
     }
 
     /** 走完整流程到“资料已提交”。 */

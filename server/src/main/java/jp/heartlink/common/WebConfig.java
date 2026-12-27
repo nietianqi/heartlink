@@ -14,7 +14,10 @@ import org.springframework.context.annotation.*;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.ResponseEntity;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.*;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -25,6 +28,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.config.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -32,9 +36,7 @@ import tools.jackson.databind.JacksonModule;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
@@ -88,27 +90,33 @@ public class WebConfig implements WebMvcConfigurer {
                 + "object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'");
             if (p.https()) s.setHeader("Strict-Transport-Security", "max-age=31536000");
 
-            if (isApi || isAdminApi) {
-                if (!path.startsWith("/api/photos/") && !path.startsWith("/api/likes/blur/")) s.setHeader("Cache-Control", "no-store"); // 图片接口自己设置缓存
-                boolean write = !q.getMethod().equals("GET") && !q.getMethod().equals("HEAD");
-                // 自定义请求头不能由其他网站的表单带上；支付回调靠签名校验
-                if (write && !path.equals("/api/pay/stripe/webhook") && q.getHeader("X-HL") == null) { fail(s, 403, "csrf", "请求来源无效，请刷新页面"); return; }
-                if (!mock && !allow(q.getRemoteAddr() + (path.startsWith("/api/auth/") ? ":auth" : ""), path.startsWith("/api/auth/") ? p.rateLimit() / 10 : p.rateLimit())) {
-                    fail(s, 429, "rate_limited", "操作太频繁，请稍后再试");
-                    return;
-                }
-                chain.doFilter(q, s);
+            if (isApi) {
+                Lang.set(Lang.of(q));
+                try { api(path, q, s, chain, mock); } finally { Lang.set(null); }
                 return;
             }
+            if (isAdminApi) { api(path, q, s, chain, mock); return; }
             if (!Set.of("GET", "HEAD").contains(q.getMethod())) { s.setHeader("Allow", "GET, HEAD"); s.sendError(405); return; }
             if (adminPort) { // 管理后台不让搜索引擎收录
                 s.setHeader("X-Robots-Tag", "noindex, nofollow");
                 if (path.equals("/robots.txt")) { s.setContentType("text/plain;charset=UTF-8"); s.getWriter().write("User-agent: *\nDisallow: /\n"); return; }
             } else if (site.serve(path, q, s)) {
-                if (s.getStatus() < 400 && allow(q.getRemoteAddr() + ":view", 30)) site.viewed(path, q);
+                if (s.getStatus() < 300 && allow(q.getRemoteAddr() + ":view", 30)) site.viewed(path, q);
                 return;
             }
             serveStatic(path, adminPort, q, s);
+        }
+
+        private void api(String path, HttpServletRequest q, HttpServletResponse s, FilterChain chain, boolean mock) throws ServletException, IOException {
+            if (!path.startsWith("/api/photos/") && !path.startsWith("/api/likes/blur/")) s.setHeader("Cache-Control", "no-store"); // 图片接口自己设置缓存
+            boolean write = !q.getMethod().equals("GET") && !q.getMethod().equals("HEAD");
+            // 自定义请求头不能由其他网站的表单带上；支付回调靠签名校验
+            if (write && !path.equals("/api/pay/stripe/webhook") && q.getHeader("X-HL") == null) { fail(s, 403, "csrf", "请求来源无效，请刷新页面"); return; }
+            if (!mock && !allow(q.getRemoteAddr() + (path.startsWith("/api/auth/") ? ":auth" : ""), path.startsWith("/api/auth/") ? p.rateLimit() / 10 : p.rateLimit())) {
+                fail(s, 429, "rate_limited", "操作太频繁，请稍后再试");
+                return;
+            }
+            chain.doFilter(q, s);
         }
 
         /** 每个 IP 每分钟的请求上限。 */
@@ -150,7 +158,27 @@ public class WebConfig implements WebMvcConfigurer {
     static void fail(HttpServletResponse s, int status, String code, String msg) throws IOException {
         s.setStatus(status);
         s.setContentType("application/json;charset=UTF-8");
-        s.getWriter().write(Json.str(Json.map("code", code, "message", msg)));
+        s.getWriter().write(Json.str(Json.map("code", code, "message", Lang.t(msg))));
+    }
+
+    /** 界面语言是日文时，把接口返回里程序写的文字换成日文。会员自己写的内容和要原样传回来的选项值（地名、兴趣）不动，由 App 显示时再查。 */
+    @RestControllerAdvice
+    static class Translate implements ResponseBodyAdvice<Object> {
+        private static final Set<String> KEEP = Set.of("name", "staff", "staffName", "nickname", "occupation", "bio", "idealNote", "ideal", "hometown", "company", "text", "preview", "pref", "prefs", "openPrefs", "idealPrefs", "travelPref", "city", "tags", "allTags", "fields", "draft", "place");
+        @Override public boolean supports(MethodParameter p, Class<? extends HttpMessageConverter<?>> c) { return true; }
+        @Override public Object beforeBodyWrite(Object b, MethodParameter p, MediaType t, Class<? extends HttpMessageConverter<?>> c, ServerHttpRequest q, ServerHttpResponse s) {
+            return Lang.ja() && !(b instanceof byte[]) ? walk(b) : b;
+        }
+        private static Object walk(Object o) {
+            return switch (o) {
+                case String s -> Lang.ja(s);
+                case Map<?, ?> m -> { Map<Object, Object> r = new LinkedHashMap<>(); m.forEach((k, v) -> r.put(k, KEEP.contains(String.valueOf(k)) ? v : walk(v))); yield r; }
+                case List<?> l -> { List<Object> r = new ArrayList<>(l.size()); for (Object x : l) r.add(walk(x)); yield r; }
+                case String[] a -> Arrays.stream(a).map(Lang::ja).toList();
+                case null -> null;
+                default -> o;
+            };
+        }
     }
 
     @RestControllerAdvice

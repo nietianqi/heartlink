@@ -38,8 +38,9 @@ export async function launch() {
   };
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => { wait.set(++id, [ok, no]); ws.send(s({ id, method, params, sessionId })); });
 
-  /** 打开一个新页面。每个页面的登录状态互不相干。 */
-  const page = async (base, w = 375, h = 667, scale = 1) => {
+  const { userAgent } = await send('Browser.getVersion');
+  /** 打开一个新页面。每个页面的登录状态互不相干。lang 是浏览器的语言，固定下来，测试结果才不会随电脑的语言变。 */
+  const page = async (base, w = 375, h = 667, scale = 1, lang = 'zh-CN') => {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -49,7 +50,7 @@ export async function launch() {
       if (m.method === 'Runtime.exceptionThrown') errors.push((m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).slice(0, 300));
       if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text + ' ' + (m.params.entry.url ?? ''));
     });
-    await Promise.all([c('Page.enable'), c('Runtime.enable'), c('Log.enable'), c('DOM.enable')]);
+    await Promise.all([c('Page.enable'), c('Runtime.enable'), c('Log.enable'), c('DOM.enable'), c('Emulation.setUserAgentOverride', { userAgent: userAgent.replace('Headless', ''), acceptLanguage: lang })]);
     const size = (w, h, scale = 1) => c('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: w < 768 });
     await size(w, h, scale);
 

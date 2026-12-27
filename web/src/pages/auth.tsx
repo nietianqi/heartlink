@@ -2,43 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../ctx';
-import { dict } from '../dict';
+import { dict, words } from '../dict';
+import { L, lang, setLang, type Lang } from '../i18n';
 import { mdhm, ymd } from '../format';
 import { installed } from '../pwa';
 import { Chips, Confirm, Empty, Field, Head, Ico, Range, useBusy } from '../ui';
 import { PhotoGrid } from './photos';
 
-const T = {
-  zh: { h: ['在日华人', '认真找结婚对象'], sub: '只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身人士', sms: '用手机号注册／登录', email: '用邮箱注册／登录', agree: '继续即表示同意', terms: '《利用规约》', and: '', privacy: '《隐私政策》', law: '特定商取引法表记', safe: '安全指南', more: '使用流程' },
-  ja: { h: ['日本で暮らす中国人の', '真剣な婚活'], sub: '日本に住む18歳以上の独身の方で、恋愛・結婚を目的とする方だけのサービスです', sms: '電話番号で登録／ログイン', email: 'メールで登録／ログイン', agree: '続けると、', terms: '利用規約', and: 'と', privacy: 'プライバシーポリシーに同意したものとみなします', law: '特定商取引法に基づく表記', safe: '安全ガイド', more: '使い方' },
-};
-const JA_POINTS = [['本人確認', 'メッセージの前に身分証で年齢を確認し、プロフィールは担当者が審査します'], ['近くの人をご紹介', '地域・年齢・結婚の希望に合わせておすすめします'], ['仲人のサポート', 'ご希望の方には、仲人がお相手選びとお見合いの調整をお手伝いします']];
-
-export const useLang = (): ['zh' | 'ja', (l: 'zh' | 'ja') => void] => {
-  const [l, set] = useState<'zh' | 'ja'>(() => { const q = new URLSearchParams(location.search).get('lang'); return q === 'ja' || q === 'zh' ? q : (localStorage.getItem('hl_lang') as any) || (navigator.language.startsWith('ja') ? 'ja' : 'zh'); });
-  return [l, (x) => { localStorage.setItem('hl_lang', x); set(x); }];
-};
-export const LangSwitch = ({ l, set }: { l: string; set: (x: any) => void }) => <div className="lang"><button aria-pressed={l === 'zh'} onClick={() => set('zh')}>中文</button><button lang="ja" aria-pressed={l === 'ja'} onClick={() => set('ja')}>日本語</button></div>;
+/** 切换语言。法务页面只换这一页的正文，传入自己的 l、set。 */
+export const LangSwitch = ({ l = lang, set = setLang }: { l?: Lang; set?: (x: Lang) => void }) => <div className="lang"><button lang="zh-CN" aria-pressed={l === 'zh'} onClick={() => set('zh')}>中文</button><button lang="ja" aria-pressed={l === 'ja'} onClick={() => set('ja')}>日本語</button></div>;
 
 /** A01 欢迎页 */
 export function Welcome() {
-  const { pub } = useApp(), [l, set] = useLang(), t = T[l], loc = useLocation(), ref = useRef(false);
+  const { pub } = useApp(), loc = useLocation(), ref = useRef(false);
   useEffect(() => { if (!ref.current) { ref.current = true; api.post('/welcome').catch(() => {}); } }, []);
-  const points: string[][] = l === 'ja' ? JA_POINTS : pub.welcome.points.map((p: any) => [p.title, p.text]);
   return (
-    <div className="wel" lang={l === 'ja' ? 'ja' : 'zh-CN'}>
-      <div className="tp"><div className="logo">HeartLink</div><LangSwitch l={l} set={set} /></div>
+    <div className="wel">
+      <div className="tp"><div className="logo">HeartLink</div><LangSwitch /></div>
       <div style={{ padding: '26px 22px 20px', flex: 1 }}>
-        <h1 style={{ fontSize: 28 }}>{t.h[0]}<br />{t.h[1]}</h1>
-        <p className="mu" style={{ fontSize: 14, margin: '8px 0 28px' }}>{t.sub}</p>
-        {points.map(([a, b], i) => (
-          <div className="step" key={a}><span className="num" style={{ width: 38, height: 38 }}><Ico n={['shield', 'pin', 'mm'][i] ?? 'check'} s={21} /></span><div><b>{a}</b><div className="mu">{b}</div></div></div>
+        <h1 style={{ fontSize: 28 }}>在日华人<br />认真找结婚对象</h1>
+        <p className="mu" style={{ fontSize: 14, margin: '8px 0 28px' }}>只面向居住在日本、年满 18 岁、以恋爱结婚为目的的单身人士</p>
+        {pub.welcome.points.map((p: any, i: number) => (
+          <div className="step" key={p.title}><span className="num" style={{ width: 38, height: 38 }}><Ico n={['shield', 'pin', 'mm'][i] ?? 'check'} s={21} /></span><div><b>{p.title}</b><div className="mu">{p.text}</div></div></div>
         ))}
       </div>
       <div className="stack" style={{ padding: '0 22px 26px' }}>
-        <Link className="btn pri" to="/login/sms" state={loc.state}>{t.sms}</Link>
-        <Link className="btn sec" to="/login/email" state={loc.state}>{t.email}</Link>
-        <p className="mu xs c">{t.agree}<Link to="/terms">{t.terms}</Link>{t.and}<Link to="/privacy">{t.privacy}</Link><br /><Link to="/law">{t.law}</Link>　<Link to="/guide">{t.safe}</Link>　<a href={l === 'ja' ? '/ja/how-it-works' : '/how-it-works'}>{t.more}</a></p>
+        <Link className="btn pri" to="/login/sms" state={loc.state}>用手机号注册／登录</Link>
+        <Link className="btn sec" to="/login/email" state={loc.state}>用邮箱注册／登录</Link>
+        <p className="mu xs c">继续即表示同意<Link to="/terms">《利用规约》</Link>和<Link to="/privacy">《隐私政策》</Link>。<br /><Link to="/law">特定商取引法表记</Link>　<Link to="/guide">安全指南</Link>　<a href={lang === 'ja' ? '/ja/how-it-works' : '/how-it-works'}>使用流程</a></p>
       </div>
     </div>
   );
@@ -125,7 +116,7 @@ export const ageOf = (s: string) => { const n = new Date(Date.now() + 9 * 3600e3
 export function Register() {
   const { pub, reload, fail } = useApp(), out = useLogout();
   const [step, setStep] = useState(1), [d, setD] = useState([false, false, false]);
-  const [f, setF] = useState<any>({ gender: null, birthDate: '', pref: '东京都', city: '' }), [b, run] = useBusy(), [ask, setAsk] = useState(false);
+  const [f, setF] = useState<any>({ gender: null, birthDate: '', pref: Object.keys(dict.prefs)[0], city: '' }), [b, run] = useBusy(), [ask, setAsk] = useState(false);
   const cities = dict.prefs[f.pref] ?? [], open = pub.openPrefs.includes(f.pref);
   if (step === 1) return (
     <div className="col">
@@ -153,11 +144,11 @@ export function Register() {
         <Field label="出生日期" req htmlFor="bd" value={f.birthDate && !young ? ageOf(f.birthDate) + ' 岁' : ''} err={young ? '未满 18 岁不能注册' : null}><input id="bd" className="inp" type="date" min="1930-01-01" max={age18()} value={f.birthDate} onChange={(e) => setF({ ...f, birthDate: e.target.value })} /></Field>
         <Field label="居住地" req hint="对别人只显示到区市" htmlFor="pf">
           <div className="two">
-            <select id="pf" className="inp" value={f.pref} onChange={(e) => setF({ ...f, pref: e.target.value, city: '' })}>{Object.keys(dict.prefs).map((p) => <option key={p}>{p}</option>)}</select>
-            {open && <select className="inp" aria-label="区市" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}><option value="">请选择区市</option>{cities.map((c) => <option key={c}>{c}</option>)}</select>}
+            <select id="pf" className="inp" value={f.pref} onChange={(e) => setF({ ...f, pref: e.target.value, city: '' })}>{words(Object.keys(dict.prefs)).map(([p, t]) => <option key={p} value={p}>{t}</option>)}</select>
+            {open && <select className="inp" aria-label="区市" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}><option value="">请选择区市</option>{words(cities).map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select>}
           </div>
         </Field>
-        {!open && <div className="ban"><Ico n="pin" s={18} />{f.pref}还没有开放。你可以先进入候补名单，开放后按顺序通知你。</div>}
+        {!open && <div className="ban"><Ico n="pin" s={18} />{L(f.pref)}还没有开放。你可以先进入候补名单，开放后按顺序通知你。</div>}
       </div>
       <div className="foot"><button className="btn pri" disabled={!ok || !!young || b} onClick={() => setAsk(true)}>下一步</button></div>
       {ask && <Confirm title="请核对，提交后不能修改" yes="确认" no="返回修改" onClose={() => setAsk(false)} onYes={() => run(submit)} text={<><p>性别：{f.gender === 'm' ? '男' : '女'}</p><p>出生日期：{f.birthDate}（{ageOf(f.birthDate)} 岁）</p></>} />}
@@ -186,7 +177,7 @@ export function Onboarding() {
     <div className="col">
       <Steps n={2} title="填写资料" back={back} />
       <div className="pad">
-        <h2>基本信息</h2><p className="mu" style={{ marginBottom: 14 }}>{p.gender === 'm' ? '男' : '女'} · {p.age} 岁 · {p.pref} {p.city}</p>
+        <h2>基本信息</h2><p className="mu" style={{ marginBottom: 14 }}>{p.gender === 'm' ? '男' : '女'} · {p.age} 岁 · {L(p.pref)} {L(p.city)}</p>
         <Field label="昵称" req hint="2–12 个字，不要写联系方式" htmlFor="nk"><input id="nk" className="inp" maxLength={12} value={p.nickname ?? ''} onChange={(e) => s('nickname')(e.target.value)} /></Field>
         <Field label="身高" req htmlFor="ht"><select id="ht" className="inp" value={p.height ?? ''} onChange={(e) => s('height')(e.target.value ? +e.target.value : null)}><option value="">请选择</option>{Array.from({ length: 71 }, (_, i) => 140 + i).map((h) => <option key={h} value={h}>{h} cm</option>)}</select></Field>
         <Field label="婚史" req><Chips group="marriage" value={p.marriage} onChange={(v) => setP({ ...p, marriage: v, hasChildren: v === 'single' ? p.hasChildren ?? 'no' : p.hasChildren })} /></Field>
@@ -215,7 +206,7 @@ export function Onboarding() {
         <Field label="吸烟"><Chips group="smoking" value={p.smoking} onChange={s('smoking')} /></Field>
         <Field label="饮酒"><Chips group="drinking" value={p.drinking} onChange={s('drinking')} /></Field>
         <Field label="对方有子女"><Chips group="acceptChildren" value={p.acceptChildren} onChange={s('acceptChildren')} /></Field>
-        <Field label="兴趣" hint="最多 8 个"><Chips multi max={8} items={dict.tags.map((t) => [t, t])} value={p.tags} onChange={s('tags')} /></Field>
+        <Field label="兴趣" hint="最多 8 个"><Chips multi max={8} items={words(dict.tags)} value={p.tags} onChange={s('tags')} /></Field>
         <Bio p={p} set={s('bio')} />
       </div>
       <div className="foot"><button className="btn pri" disabled={b || bioBad(p.bio)} onClick={() => save(['occupation', 'smoking', 'drinking', 'acceptChildren', 'tags', 'bio'], () => setStep(5))}>下一步</button></div>
@@ -236,7 +227,7 @@ export function Onboarding() {
       <div className="pad">
         <p className="mu" style={{ marginBottom: 16 }}>用来推荐合适的人，以后可以随时修改。</p>
         <Field label="年龄范围" value={`${lo}–${hi} 岁`}><Range label="年龄" min={18} max={80} lo={lo} hi={hi} onChange={(a, z) => setP({ ...p, idealAgeMin: a, idealAgeMax: z })} /></Field>
-        <Field label="居住地" hint="不选表示都可以"><Chips multi items={pub.openPrefs.map((x: string) => [x, x])} value={p.idealPrefs} onChange={s('idealPrefs')} /></Field>
+        <Field label="居住地" hint="不选表示都可以"><Chips multi items={words(pub.openPrefs)} value={p.idealPrefs} onChange={s('idealPrefs')} /></Field>
         <Field label="补充说明" hint="选填，最多 200 字" htmlFor="in"><textarea id="in" className="inp" maxLength={200} value={p.idealNote ?? ''} onChange={(e) => s('idealNote')(e.target.value)} placeholder="例如：希望对方情绪稳定，愿意长期在日本生活" /></Field>
       </div>
       <div className="foot"><button className="btn pri" disabled={b} onClick={finish}>提交审核</button></div>
@@ -256,7 +247,7 @@ export function WaitlistPage() {
     <div className="col"><Head title="候补名单" right={<button className="link sm" onClick={out}>退出</button>} />
       <Empty icon="clock" tone="a" title={w.invited ? '你的名额已经开放' : `你排在第 ${w.position} 位`}>
         {w.invited ? <><p>请在 {mdhm(w.expiresAt)} 前继续完成注册，过期后需要重新排队。</p><button className="btn pri" disabled={b} onClick={() => run(async () => { try { await api.post('/auth/resume'); await reload(); } catch (e) { fail(e); } })}>继续注册</button></>
-          : <><p>{w.reason === 'city' ? `${w.pref}还没有开放。` : '为了保持男女比例平衡，目前需要排队。'}名额开放后，会用短信或邮件按顺序通知你。</p><button className="btn sec" onClick={() => reload()}>刷新状态</button></>}
+          : <><p>{w.reason === 'city' ? `${L(w.pref)}还没有开放。` : '为了保持男女比例平衡，目前需要排队。'}名额开放后，会用短信或邮件按顺序通知你。</p><button className="btn sec" onClick={() => reload()}>刷新状态</button></>}
       </Empty>
     </div>
   );

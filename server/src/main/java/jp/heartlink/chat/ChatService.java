@@ -45,9 +45,9 @@ public class ChatService {
             if (match && !r.has("firstMessageAt")) { fresh.add(t); continue; }
             if (r.bool("hidden")) continue;
             if (r.has("lastEnc")) {
-                String s = crypto.dec(r.str("lastEnc"));
+                String s = text(r.str("lastSender"), r.str("lastEnc"));
                 boolean mine = "member".equals(r.str("lastSender")) && r.lng("lastSenderId") == id;
-                t.put("preview", (mine ? "我：" : "") + s.substring(0, s.offsetByCodePoints(0, Math.min(40, s.codePointCount(0, s.length())))));
+                t.put("preview", (mine ? Lang.ja() ? "自分：" : "我：" : "") + s.substring(0, s.offsetByCodePoints(0, Math.min(40, s.codePointCount(0, s.length())))));
             }
             list.add(t);
         }
@@ -77,6 +77,7 @@ public class ChatService {
             long peer = t.lng("peer");
             Plans.Tier tier = plans.of(me.id());
             out.put("peer", cards.brief(List.of(peer)).get(peer));
+            out.put("matchId", t.lng("matchId"));
             out.put("matchedAt", t.time("matchedAt"));
             out.put("started", t.has("firstMessageAt"));
             out.put("riskAck", t.lng("riskAckId"));
@@ -87,10 +88,13 @@ public class ChatService {
         return out;
     }
 
+    /** 系统消息按看的人的语言显示；双方自己写的不翻译。 */
+    private String text(String sender, String enc) { String s = crypto.dec(enc); return "system".equals(sender) ? Lang.t(s) : s; }
+
     private Map<String, Object> view(Row m, long me) {
         boolean mine = m.str("sender").equals("member") && m.lng("senderId") == me;
         List<String> labels = m.strings("risk");
-        return Json.map("id", m.lng("id"), "mine", mine, "sender", m.str("sender"), "text", crypto.dec(m.str("bodyEnc")), "at", m.time("createdAt"), "card", m.get("card"), "risk", mine ? List.of() : labels);
+        return Json.map("id", m.lng("id"), "mine", mine, "sender", m.str("sender"), "text", text(m.str("sender"), m.str("bodyEnc")), "at", m.time("createdAt"), "card", m.get("card"), "risk", mine ? List.of() : labels);
     }
 
     // ---------------------------------------------------------------- 发送
@@ -179,7 +183,7 @@ public class ChatService {
 
     public Row matchOf(Member me, long threadId) {
         Row t = access(me, threadId);
-        ApiException.check(t.has("peer"), "只有配对的会话可以解除");
+        ApiException.check(t.has("peer"), "只有和会员的对话可以这样操作");
         return t;
     }
 

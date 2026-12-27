@@ -15,6 +15,7 @@ import { PlansPage, CheckoutPage, MembershipPage, CardReturn, DevCard } from './
 import { MmPage, MmBook, MmContract, MmRecPage } from './pages/mm';
 import { MePage, EditProfile, SettingsPage, CompaniesPage, BlocksPage, NoticesPage, SafetyPage, AppealPage, DeletePage, InstallPage, ContactPage } from './pages/me';
 import { LegalPage, LEGAL } from './pages/legal';
+import { CertsPage, ValuesPage } from './pages/trust';
 
 const TABS = [['/', 'cards', '推荐'], ['/likes', 'heart', '心动'], ['/chat', 'chat', '消息'], ['/mm', 'mm', '红娘'], ['/me', 'me', '我的']] as const;
 
@@ -112,6 +113,8 @@ function Shell() {
           <Route path="/mm/contract/:id" element={<MmContract />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/me/edit" element={<EditProfile />} />
+          <Route path="/certs" element={<CertsPage />} />
+          <Route path="/values" element={<ValuesPage />} />
           <Route path="/notices" element={<NoticesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/companies" element={<CompaniesPage />} />
@@ -131,6 +134,7 @@ function Shell() {
 
 // 从哪个公开页面点进来注册的，只在这次打开期间保存，注册成功时一起提交，用来统计哪些页面带来了会员
 const from = new URLSearchParams(location.search).get('from');
-if (from) { sessionStorage.setItem('hl_from', from); history.replaceState(history.state, '', location.pathname); }
+if (from) sessionStorage.setItem('hl_from', from);
+if (from || /[?&]lang=/.test(location.search)) history.replaceState(history.state, '', location.pathname);
 
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><Provider><Shell /></Provider></BrowserRouter></StrictMode>);

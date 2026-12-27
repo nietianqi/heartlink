@@ -6,7 +6,7 @@ if not exist node_modules call npm ci || goto fail
 call npm run build || goto fail
 cd server
 call .\mvnw.cmd -q package -DskipTests || goto fail
-set SEED=true
+set SEED=full
 set STORAGE_DIR=../data
 echo Member app: http://localhost:8180    Admin: http://localhost:8181    Stop: Ctrl+C
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -jar target/heartlink-server.jar && exit /b 0

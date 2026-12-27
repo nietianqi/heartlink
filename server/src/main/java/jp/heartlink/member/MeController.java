@@ -36,7 +36,7 @@ public class MeController {
     @Open @GetMapping("/public")
     public Map<String, Object> pub() {
         return Json.map("openPrefs", cfg.get("openPrefs"), "billing", cfg.get("billing"), "prices", cfg.get("prices"), "super", cfg.get("super"), "quotas", cfg.get("quotas"), "mm", cfg.get("mm"),
-            "seller", cfg.get("seller"), "idImageDays", cfg.i("review.idImageDays"), "welcome", cfg.get("welcome"), "vapid", push.publicKey(), "dev", !props.prod(), "payProvider", props.pay().provider(), "stripeKey", props.pay().stripePublishable());
+            "seller", cfg.get("seller"), "idImageDays", cfg.i("review.idImageDays"), "welcome", Json.map("points", cfg.maps("welcome.points").stream().map(p -> Json.map("title", Lang.t((String) p.get("title")), "text", Lang.t((String) p.get("text")))).toList()), "vapid", push.publicKey(), "dev", !props.prod(), "payProvider", props.pay().provider(), "stripeKey", props.pay().stripePublishable());
     }
 
     @Open @PostMapping("/welcome")
@@ -47,6 +47,7 @@ public class MeController {
         if (me == null) return Json.map("login", false);
         LocalDateTime now = clock.now();
         long id = me.id();
+        if (!Lang.cur().equals(me.r.str("lang"))) db.exec("update users set lang=? where id=?", Lang.cur(), id); // 邮件和推送按最近使用的语言发
         Map<String, Object> out = Json.map("login", true, "id", id, "memberNo", me.no(), "stage", "appeal".equals(me.r.str("scope")) ? "banned" : me.stage(), "gender", me.gender(),
             "phone", me.r.has("phoneEnc") ? Otp.mask("sms", crypto.dec(me.r.str("phoneEnc"))) : null, "email", me.r.has("emailEnc") ? Otp.mask("email", crypto.dec(me.r.str("emailEnc"))) : null);
         switch ((String) out.get("stage")) {
@@ -56,15 +57,16 @@ public class MeController {
             case "declare" -> { return out; }
             default -> { /* 继续 */ }
         }
-        Row p = db.one("select nickname,draft,completeness from profiles where user_id=?", id);
+        Row p = db.one("select nickname,draft,completeness,answers from profiles where user_id=?", id);
         Object nick = p.has("nickname") ? p.get("nickname") : p.obj("draft").get("nickname");
         out.put("nickname", nick);
         out.put("age", AppClock.age(me.birthDate(), clock.today()));
         out.put("pref", me.r.str("pref"));
         out.put("photo", db.one("select id from photos where user_id=? and status<>'rejected' order by (status='approved') desc, pos, id limit 1", id));
         out.put("completeness", p.i("completeness"));
+        out.put("answered", p.obj("answers").size());
         out.put("verified", me.verified());
-        out.put("badges", Json.map("age", me.r.str("ageStatus").equals("approved"), "live", me.r.bool("liveVerified"), "edu", me.r.bool("eduVerified"), "income", me.r.bool("incomeVerified")));
+        out.put("badges", Json.map("age", me.r.str("ageStatus").equals("approved"), "live", me.r.bool("liveVerified"), "single", Cards.single(me.r, clock.today()), "edu", me.r.bool("eduVerified"), "income", me.r.bool("incomeVerified")));
         out.put("paused", me.paused());
         out.put("restrict", me.restrictLevel(now) == 0 ? null : Json.map("level", me.restrictLevel(now), "until", me.r.time("restrictUntil"), "reason", me.r.str("restrictReason")));
         out.put("settings", settings(me));

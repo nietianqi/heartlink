@@ -67,7 +67,7 @@ public class Otp {
         checkDevice(device, now);
         String code = Crypto.digits(6);
         db.insert("insert into otps(target_hash,channel,purpose,code_hash,created_at,expires_at) values(?,?,?,?,?,?)", h, channel, purpose, crypto.hash("otp", h + code), now, now.plusMinutes(5));
-        notifier.queue(channel, null, crypto.enc(t), "otp", "【HeartLink】验证码", "【HeartLink】验证码 " + code + "，5 分钟内有效。请勿告诉他人。", null, now);
+        notifier.queue(channel, null, crypto.enc(t), "otp", Lang.t("【HeartLink】验证码"), Lang.t("【HeartLink】验证码 " + code + "，5 分钟内有效。请勿告诉他人。"), null, now);
         Map<String, Object> out = Json.map("masked", mask(channel, t), "expiresIn", 300, "resendIn", 60);
         if (!props.prod()) out.put("devCode", code); // 只在开发环境返回，生产环境不会出现
         return out;

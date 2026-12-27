@@ -32,7 +32,7 @@ app:
   admin-dir: ${ADMIN_DIR:../admin/dist}
   jobs: ${JOBS:true}
   rate-limit: ${RATE_LIMIT:600}              # 每个 IP 每分钟的请求上限；登录接口是它的十分之一
-  seed: ${SEED:false}                       # true：数据库为空时写入演示数据（仅开发环境）
+  seed: ${SEED:false}                       # true：数据库为空时写入演示会员；full：再加上聊天、约见面、证明等（仅开发环境）
   mail-from: ${MAIL_FROM:HeartLink <no-reply@heartlink.example>}
   sms: { provider: "${SMS_PROVIDER:log}", twilio-sid: "${TWILIO_SID:}", twilio-token: "${TWILIO_TOKEN:}", twilio-from: "${TWILIO_FROM:}" }
   push: { public-key: "${VAPID_PUBLIC:}", private-key: "${VAPID_PRIVATE:}", subject: "${VAPID_SUBJECT:mailto:support@heartlink.example}" }

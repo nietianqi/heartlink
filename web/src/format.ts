@@ -6,6 +6,8 @@ const today = () => Math.floor((Date.now() + 9 * 3600e3) / 86400e3);
 export const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 export const hm = (s: string) => { const t = jst(s); return `${t.h}:${p2(t.i)}`; };
 export const ymd = (s: string) => { const t = jst(s); return `${t.y} 年 ${t.m} 月 ${t.d} 日`; };
+/** 带星期的日期，约见面时用。 */
+export const mdw = (s: string) => `${md(s)}（${WEEK[jst(s).w]}）${hm(s)}`;
 export const md = (s: string) => { const t = jst(s); return `${t.m} 月 ${t.d} 日`; };
 export const mdhm = (s: string) => `${md(s)} ${hm(s)}`;
 /** 列表里的时间：今天显示几点，昨天，一周内显示周几，更早显示日期。 */

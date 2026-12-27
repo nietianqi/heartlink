@@ -65,6 +65,7 @@ public class AccountService {
             long id = u.lng("id");
             List<String> photoKeys = db.list("select file_key k from photos where user_id=?", id).stream().map(r -> r.str("k")).toList();
             List<Row> ids = db.list("select front_key, selfie_key from age_checks where user_id=? and images_deleted_at is null", id);
+            List<Row> certs = db.list("select file_keys, id_key from certs where user_id=? and images_deleted_at is null", id);
             db.run(() -> {
                 notifier.send(id, "deleted", null);
                 db.exec("insert into age_records(member_no,doc_type,result,method,decided_by,decided_at) select ?,doc_type,status,method,decided_by,decided_at from age_checks where user_id=? and decided_at is not null", u.str("memberNo"), id);
@@ -76,6 +77,7 @@ public class AccountService {
             });
             photoKeys.forEach(photos::purgeFiles);
             for (Row r : ids) { storage.delete(Storage.Bucket.IDS, r.str("frontKey")); storage.delete(Storage.Bucket.IDS, r.str("selfieKey")); }
+            for (Row r : certs) { r.strings("fileKeys").forEach(k -> storage.delete(Storage.Bucket.IDS, k)); storage.delete(Storage.Bucket.IDS, r.str("idKey")); }
         });
     }
 

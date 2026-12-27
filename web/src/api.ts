@@ -1,10 +1,12 @@
+import { lang } from './i18n';
+
 /** 接口调用。所有写操作带 X-HL 请求头（服务端用来防跨站请求）。 */
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public data: any) { super(message); }
 }
 
 async function run(method: string, path: string, body?: unknown, form?: FormData): Promise<any> {
-  const h: Record<string, string> = {};
+  const h: Record<string, string> = { 'X-Lang': lang };
   if (method !== 'GET') h['X-HL'] = '1';
   if (body !== undefined) h['Content-Type'] = 'application/json';
   let r: Response;

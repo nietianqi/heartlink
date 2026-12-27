@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, shrink, track } from '../api';
 import { useApp, type Full } from '../ctx';
-import { options } from '../dict';
+import { options, words } from '../dict';
 import { photo } from '../format';
 import { canPrompt, install, installed, onInstallable } from '../pwa';
 import { Badges, Chips, Confirm, Empty, Err, Field, Head, Ico, Loading, Lock, Range, Sheet, useBusy, useLoad } from '../ui';
@@ -60,9 +60,16 @@ export function SafetyMenu({ id, name, onClose, onGone, extra }: { id: number; n
 
 /** 资料正文：手机详情页和电脑端右栏共用。 */
 export function ProfileBody({ c }: { c: Full }) {
+  const { me } = useApp(), v = c.values;
   return (
     <>
       <div style={{ margin: '2px 0 6px' }}><Badges l={c.badges} /></div>
+      {v ? <div className="card soft match">
+        <div className="mt"><b>价值观合拍度 {v.percent}%</b><div className="prog" aria-hidden="true"><i style={{ width: v.percent + '%' }} /></div></div>
+        {v.same.length > 0 && <p className="sm"><span className="mu">想法一样：</span>{v.same.map((x) => x.q + '（' + x.a + '）').join('、')}</p>}
+        {v.talk.length > 0 && <p className="sm"><span className="mu">可以聊聊：</span>{v.talk.join('、')}</p>}
+        <p className="mu xs">根据你们各自回答的价值观问题计算，只供参考。</p>
+      </div> : c.id !== me.id && me.answered < 6 && <Link className="card soft match sm" to="/values"><b>你们合不合拍？</b><br /><span className="mu">先回答 6 道价值观问题，就能看到和对方的合拍度。</span></Link>}
       {c.bio && <><div className="sec2" style={{ marginTop: 6 }}>自我介绍</div><p style={{ whiteSpace: 'pre-wrap' }}>{c.bio}</p></>}
       {c.allTags.length > 0 && <><div className="sec2">兴趣</div><div>{c.allTags.map((t) => <span key={t} className="tagv">{t}</span>)}</div></>}
       <div className="sec2">基本资料</div>
@@ -165,9 +172,9 @@ export function Home() {
                 {c.photos.length > 1 && <><div className="pbar">{c.photos.map((p, k) => <i key={p} className={k === i ? 'on' : ''} />)}</div><span className="pcount">{i + 1}/{c.photos.length}</span></>}
                 {dx > 50 && <span className="stampv y">喜欢</span>}{dx < -50 && <span className="stampv n">跳过</span>}
                 <div className="pov">
-                  <div><Badges l={c.badges} white />{c.superYou ? <span className="vb sp"><Ico n="star" s={13} w={2.2} />对你超级喜欢</span> : c.likesYou && <span className="vb o">喜欢了你</span>}{c.kind === 'select' && <span className="vb" style={{ background: 'var(--dark)', color: 'var(--gold)' }}>精选</span>}</div>
+                  <div><Badges l={c.badges} white />{c.superYou ? <span className="vb sp"><Ico n="star" s={13} w={2.2} />对你超级喜欢</span> : c.likesYou && <span className="vb o">喜欢了你</span>}{c.values && <span className="vb w"><Ico n="heart" s={13} w={2.2} />合拍度 {c.values.percent}%</span>}{c.kind === 'select' && <span className="vb" style={{ background: 'var(--dark)', color: 'var(--gold)' }}>精选</span>}</div>
                   <div className="nm">{c.name}<small>{c.age}</small></div>
-                  <div className="sm">{[c.pref + ' ' + c.city, c.occupation, c.height && c.height + ' cm'].filter(Boolean).join(' · ')}</div>
+                  <div className="sm">{[[c.pref, c.city].filter(Boolean).join(' '), c.occupation, c.height && c.height + ' cm'].filter(Boolean).join(' · ')}</div>
                   <div>{c.tags.slice(0, 3).map((t) => <span key={t} className="tagv">{t}</span>)}</div>
                 </div>
               </article>
@@ -224,7 +231,7 @@ export function MemberPage() {
       <Gallery ids={c.photos} name={c.name}><div className="top"><button className="ib" onClick={back} aria-label="返回"><Ico n="back" s={24} /></button>{id !== me.id && <button className="ib" aria-label="更多操作" onClick={() => setSheet(<SafetyMenu id={id} name={c.name} onClose={() => setSheet(null)} onGone={() => { setSheet(null); nav('/', { replace: true }); }} />)}><Ico n="more" w={2.4} /></button>}</div></Gallery>
       <div className="pad" style={{ paddingBottom: 24 }}>
         <h1 style={{ fontSize: 23 }}>{c.name} <span style={{ fontSize: 18 }}>{c.age}</span><span className="mu xs" style={{ marginLeft: 10, fontWeight: 400 }}>{c.active}</span></h1>
-        <p className="mu" style={{ fontSize: 14 }}>{[c.pref + ' ' + c.city, c.occupation].filter(Boolean).join(' · ')}</p>
+        <p className="mu" style={{ fontSize: 14 }}>{[[c.pref, c.city].filter(Boolean).join(' '), c.occupation].filter(Boolean).join(' · ')}</p>
         {(c.superYou || c.likesYou) && <span className={'vb ' + (c.superYou ? 'sp' : 'o')} style={{ marginTop: 6 }}>{c.superYou ? '对你超级喜欢' : '喜欢了你'}</span>}
         <div style={{ marginTop: 8 }}><ProfileBody c={c} /></div>
       </div>
@@ -247,15 +254,16 @@ export function FiltersPage() {
   if (err) return <div className="col"><Head title="筛选条件" back /><Err e={err} /></div>;
   if (!f) return <Loading />;
   const s = (k: string) => (v: any) => set({ ...f, [k]: v }), hl = f.heightMin ?? 140, hh = f.heightMax ?? 210, adv: [string, string][] = [['education', '学历'], ['income', '年收入'], ['marriage', '婚史'], ['hasChildren', '是否有子女'], ['smoking', '吸烟']];
-  const reset = () => set({ ageMin: 18, ageMax: 80, prefs: [], heightMin: null, heightMax: null, marryWhen: [], education: [], income: [], marriage: [], hasChildren: [], smoking: [], vip: f.vip });
+  const reset = () => set({ ageMin: 18, ageMax: 80, prefs: [], heightMin: null, heightMax: null, marryWhen: [], education: [], income: [], marriage: [], hasChildren: [], smoking: [], certs: [], vip: f.vip });
   return (
     <div className="col">
       <Head title="筛选条件" back right={<button className="link" onClick={reset}>重置</button>} />
       <div className="pad">
         <Field label="年龄" value={`${f.ageMin}–${f.ageMax} 岁`}><Range label="年龄" min={18} max={80} lo={f.ageMin} hi={f.ageMax} onChange={(a, z) => set({ ...f, ageMin: a, ageMax: z })} /></Field>
-        <Field label="居住地" hint="不选表示都可以"><Chips multi items={pub.openPrefs.map((p: string) => [p, p])} value={f.prefs} onChange={s('prefs')} /></Field>
+        <Field label="居住地" hint="不选表示都可以"><Chips multi items={words(pub.openPrefs)} value={f.prefs} onChange={s('prefs')} /></Field>
         <Field label="身高" value={hl === 140 && hh === 210 ? '不限' : `${hl}–${hh} cm`}><Range label="身高" min={140} max={210} lo={hl} hi={hh} onChange={(a, z) => set({ ...f, heightMin: a === 140 ? null : a, heightMax: z === 210 ? null : z })} /></Field>
         <Field label="希望何时结婚"><Chips multi group="marryWhen" value={f.marryWhen} onChange={s('marryWhen')} /></Field>
+        <Field label="证明" hint="只看提交过并核对通过的人"><Chips multi group="certKind" value={f.certs} onChange={s('certs')} /></Field>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '22px 0 12px' }}><h3>高级筛选</h3>{!f.vip && <Lock />}</div>
         {f.vip ? adv.map(([k, t]) => <Field key={k} label={t}><Chips multi group={k} value={f[k]} onChange={s(k)} /></Field>)
           : <><div className="card soft">{adv.map(([k, t]) => <div className="kv" key={k}><b>{t}</b><span className="mu">不限</span><span style={{ flex: 'none', color: 'var(--amber)' }}><Ico n="lock" s={16} /></span></div>)}</div><Link className="btn sec" style={{ marginTop: 12 }} to="/plans">开通 VIP 使用高级筛选</Link></>}

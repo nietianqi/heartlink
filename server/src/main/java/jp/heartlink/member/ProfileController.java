@@ -15,7 +15,7 @@ public class ProfileController {
     static final List<String> TEXTS = List.of("nickname", "occupation", "bio", "idealNote", "hometown");
     private static final Map<String, String> TEXT_LABEL = Map.of("nickname", "昵称", "occupation", "职业", "bio", "自我介绍", "idealNote", "对理想的另一半的说明", "hometown", "家乡");
     private static final Map<String, Integer> TEXT_MAX = Map.of("nickname", 12, "occupation", 20, "bio", 500, "idealNote", 200, "hometown", 20);
-    private static final Set<String> HIDEABLE = Set.of("height", "education", "occupation", "income", "marriage", "stay", "hometown", "smoking", "acceptChildren", "marryWhen");
+    private static final Set<String> HIDEABLE = Set.of("height", "education", "occupation", "income", "marriage", "stay", "hometown", "smoking", "acceptChildren", "marryWhen", "languages");
 
     private final Db db;
     private final AppClock clock;
@@ -52,7 +52,7 @@ public class ProfileController {
         return out;
     }
 
-    private static final String[][] OPTIONAL = {{"bio", "自我介绍", "20"}, {"occupation", "职业", "10"}, {"income", "年收入", "10"}, {"smoking", "是否吸烟", "5"}, {"drinking", "是否饮酒", "5"},
+    private static final String[][] OPTIONAL = {{"bio", "自我介绍", "20"}, {"occupation", "职业", "10"}, {"income", "年收入", "5"}, {"languages", "会说的语言", "5"}, {"smoking", "是否吸烟", "5"}, {"drinking", "是否饮酒", "5"},
         {"acceptChildren", "是否接受对方有子女", "5"}, {"yearsInJapan", "在日年限", "5"}, {"stayPlan", "在日计划", "5"}, {"idealAgeMin", "理想的另一半", "10"}};
 
     /** 还可以补充哪些内容（按加分从高到低）。 */
@@ -87,10 +87,16 @@ public class ProfileController {
         Row p = db.one("select * from profiles where user_id=? for update", id);
         List<String> set = new ArrayList<>();
         List<Object> args = new ArrayList<>();
-        for (String[] c : new String[][]{{"marriage", "婚史"}, {"hasChildren", "是否有子女"}, {"education", "学历"}, {"marryWhen", "希望何时结婚"}, {"income", "年收入"}, {"smoking", "是否吸烟"}, {"drinking", "是否饮酒"}, {"acceptChildren", "是否接受对方有子女"}, {"stayPlan", "在日计划"}})
+        for (String[] c : new String[][]{{"marriage", "婚史"}, {"hasChildren", "是否有子女"}, {"education", "学历"}, {"marryWhen", "希望何时结婚"}, {"income", "年收入"}, {"smoking", "是否吸烟"}, {"drinking", "是否饮酒"}, {"acceptChildren", "是否接受对方有子女"}, {"stayPlan", "在日计划"}, {"japanese", "日语水平"}})
             if (b.containsKey(c[0])) { set.add(snake(c[0]) + "=?"); args.add(b.choice(c[0], c[1], c[0], false)); }
-        if (b.containsKey("education") && !Objects.equals(b.get("education"), p.get("education"))) db.exec("update users set edu_verified=0 where id=?", id);
-        if (b.containsKey("income") && !Objects.equals(b.get("income"), p.get("income"))) db.exec("update users set income_verified=0 where id=?", id);
+        if (b.containsKey("education") && !Objects.equals(b.get("education"), p.get("education"))) CertController.reset(db, id, "education");
+        if (b.containsKey("income") && !Objects.equals(b.get("income"), p.get("income"))) CertController.reset(db, id, "income");
+        if (b.containsKey("marriage") && !Objects.equals(b.get("marriage"), p.get("marriage"))) CertController.reset(db, id, "single");
+        if (b.containsKey("languages")) {
+            List<String> l = b.strings("languages", 6);
+            ApiException.check(l.stream().allMatch(x -> Dict.has("languages", x)), "语言的选项无效");
+            set.add("languages=?"); args.add(l.isEmpty() ? null : Json.str(l));
+        }
         if (b.containsKey("height")) { set.add("height=?"); args.add(b.num("height", "身高", 130, 220, false)); }
         if (b.containsKey("yearsInJapan")) { set.add("years_in_japan=?"); args.add(b.num("yearsInJapan", "在日年限", 0, 70, false)); }
         if (b.containsKey("idealAgeMin") || b.containsKey("idealAgeMax")) {

@@ -6,7 +6,7 @@ import { label, options } from '../dict';
 import { Head, Ico, useBusy } from '../ui';
 import { useLogout } from './auth';
 
-function Shot({ file, onPick, title, hint, selfie }: { file: Blob | null; onPick: (b: Blob) => void; title: string; hint: string; selfie?: boolean }) {
+export function Shot({ file, onPick, title, hint, selfie }: { file: Blob | null; onPick: (b: Blob) => void; title: string; hint: string; selfie?: boolean }) {
   const { fail } = useApp(), [url, setUrl] = useState(''), [soft, setSoft] = useState(false), ref = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!file) { setUrl(''); return; } const u = URL.createObjectURL(file); setUrl(u); isBlurry(file).then(setSoft).catch(() => setSoft(false)); return () => URL.revokeObjectURL(u); }, [file]);
   return (

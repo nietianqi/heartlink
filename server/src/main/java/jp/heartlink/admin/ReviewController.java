@@ -38,14 +38,15 @@ public class ReviewController {
 
     @GetMapping("/reviews")
     public Object queue(@RequestParam(defaultValue = "photo") String kind) {
-        LocalDateTime now = clock.now(), late = now.minusHours(cfg.i("review.photoHours"));
+        LocalDateTime now = clock.now(), late = now.minusHours(kind.equals("cert") ? 72 : cfg.i("review.photoHours")); // 证明是选填的，告诉会员 3 天内审完
         Map<String, Object> stats = Json.map("photo", db.num("select count(*) from reviews where status='pending' and kind='photo'"), "profile", db.num("select count(*) from reviews where status='pending' and kind='profile'"),
-            "age", db.num("select count(*) from age_checks where status='reviewing'"), "late", db.num("select count(*) from reviews where status='pending' and created_at<?", late) + db.num("select count(*) from age_checks where status='reviewing' and created_at<?", late));
+            "age", db.num("select count(*) from age_checks where status='reviewing'"), "cert", db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open'"), "late", kind.equals("cert") ? db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open' and c.created_at<?", late) : db.num("select count(*) from reviews where status='pending' and created_at<?", late) + db.num("select count(*) from age_checks where status='reviewing' and created_at<?", late));
         String order = cfg.b("review.femaleFirst") ? " order by (u.gender='f') desc, r.created_at, r.id limit 200" : " order by r.created_at, r.id limit 200";
         List<Row> l = kind.equals("age")
             ? db.list("select r.id,r.created_at,r.doc_type,r.attempt,r.needs_supervisor," + USER + " from age_checks r join users u on u.id=r.user_id where r.status='reviewing'" + order)
+            : kind.equals("cert") ? db.list("select r.id,r.created_at,r.kind cert_kind,r.doc_type," + USER + " from certs r join users u on u.id=r.user_id where r.status='reviewing' and u.status='open'" + order)
             : db.list("select r.id,r.created_at,r.photo_id," + USER + " from reviews r join users u on u.id=r.user_id where r.status='pending' and r.kind=? and u.status in ('open','onboarding')" + order, kind);
-        return Json.map("stats", stats, "items", l.stream().map(r -> Json.map("id", r.lng("id"), "at", r.time("createdAt"), "late", r.time("createdAt").isBefore(late), "photoId", r.get("photoId"), "docType", r.get("docType"), "attempt", r.get("attempt"), "supervisor", r.bool("needsSupervisor"), "user", user(r))).toList());
+        return Json.map("stats", stats, "items", l.stream().map(r -> Json.map("id", r.lng("id"), "at", r.time("createdAt"), "late", r.time("createdAt").isBefore(late), "photoId", r.get("photoId"), "docType", r.get("docType"), "certKind", r.get("certKind"), "attempt", r.get("attempt"), "supervisor", r.bool("needsSupervisor"), "user", user(r))).toList());
     }
 
     @GetMapping("/reviews/{id}")

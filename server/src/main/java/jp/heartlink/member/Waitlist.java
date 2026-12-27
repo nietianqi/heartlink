@@ -51,12 +51,12 @@ public class Waitlist {
         for (String g : new String[]{"m", "f"}) {
             long room = room(g);
             if (room != Long.MAX_VALUE) room = room + 1 - db.num("select count(*) from users where status='waitlist' and gender=? and waitlist_invited_at is not null", g);
-            for (Row u : db.list("select id,pref,phone_enc,email_enc from users where status='waitlist' and gender=? and waitlist_invited_at is null order by waitlisted_at,id", g)) {
+            for (Row u : db.list("select id,pref,phone_enc,email_enc,lang from users where status='waitlist' and gender=? and waitlist_invited_at is null order by waitlisted_at,id", g)) {
                 if (room <= 0) break;
                 if (!cfg.strings("openPrefs").contains(u.str("pref"))) continue;
                 db.exec("update users set waitlist_invited_at=? where id=?", now, u.lng("id"));
                 notifier.send(u.lng("id"), "waitlist_open", "/");
-                if (u.has("phoneEnc")) notifier.queue("sms", u.lng("id"), u.str("phoneEnc"), "waitlist_open", null, "【HeartLink】你排队的名额已开放，请在 7 天内登录完成注册。", null, now);
+                if (u.has("phoneEnc")) notifier.queue("sms", u.lng("id"), u.str("phoneEnc"), "waitlist_open", null, Lang.t(u.str("lang"), "【HeartLink】你排队的名额已开放，请在 7 天内登录完成注册。"), null, now);
                 room--;
                 n++;
             }

@@ -8,7 +8,7 @@ const CHECK: Record<string, string> = { face: '人脸', duplicate: '重复照片
 const typing = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) || !!document.querySelector('[role=dialog]');
 
 export function Reviews() {
-  const [q, setQ] = useQ(), kind = q('kind', 'photo'), age = kind === 'age';
+  const [q, setQ] = useQ(), kind = q('kind', 'photo'), age = kind === 'age', cert = kind === 'cert';
   const [d, reload, err] = useLoad(() => api.get('/reviews?kind=' + kind), [kind]);
   const [cur, setCur] = useState<number | null>(null), items: any[] = d?.items ?? [], idx = items.findIndex((x) => x.id === cur);
   useEvery(60, reload);
@@ -23,18 +23,18 @@ export function Reviews() {
   if (err && !d) return <Err e={err} retry={reload} />;
   const s = d?.stats ?? {};
   return (
-    <Page t={age ? '证件审核' : '资料审核'} sub={<>快捷键 <span className="key">A</span> 通过 <span className="key">R</span> 驳回 <span className="key">J</span> 下一张 <span className="key">K</span> 上一张</>}>
+    <Page t={age ? '证件审核' : cert ? '证明审核' : '资料审核'} sub={<>快捷键 <span className="key">A</span> 通过 <span className="key">R</span> 驳回 <span className="key">J</span> 下一张 <span className="key">K</span> 上一张</>}>
       <div className="qs">
-        {([['photo', '待审照片'], ['profile', '待审资料'], ['age', '待审证件']] as const).map(([k, l]) => <button key={k} className={'q' + (k === kind ? ' on' : '')} onClick={() => setQ({ kind: k })}><div className="l">{l}</div><div className="v">{s[k] ?? '–'}</div></button>)}
+        {([['photo', '待审照片'], ['profile', '待审资料'], ['age', '待审证件'], ['cert', '待审证明']] as const).map(([k, l]) => <button key={k} className={'q' + (k === kind ? ' on' : '')} onClick={() => setQ({ kind: k })}><div className="l">{l}</div><div className="v">{s[k] ?? '–'}</div></button>)}
         <div className={'q' + (s.late ? ' red' : '')}><div className="l">已超过处理时限</div><div className="v">{s.late ?? '–'}</div></div>
       </div>
       {!d ? <Loading /> : (
         <div className="cols">
           <div className="card p0 queue"><div className="qh">待审队列 · 按提交时间</div>
             {items.length === 0 && <Nothing>全部审完了</Nothing>}
-            {items.map((x) => <button key={x.id} id={'q' + x.id} className={'it' + (x.id === cur ? ' on' : '')} onClick={() => setCur(x.id)}><div><b>{x.user.no}</b><span className={x.late ? 'badt' : 'mu'}>{ago(x.at)}</span></div><span className="mu">{age ? label('docType', x.docType) + (x.attempt > 1 ? ` · 第 ${x.attempt} 次` : '') : kind === 'photo' ? '照片' : '文字资料'} · {who(x.user)}</span>{x.supervisor && <Tag c="a">须主管处理</Tag>}</button>)}
+            {items.map((x) => <button key={x.id} id={'q' + x.id} className={'it' + (x.id === cur ? ' on' : '')} onClick={() => setCur(x.id)}><div><b>{x.user.no}</b><span className={x.late ? 'badt' : 'mu'}>{ago(x.at)}</span></div><span className="mu">{age ? label('docType', x.docType) + (x.attempt > 1 ? ` · 第 ${x.attempt} 次` : '') : cert ? label('certKind', x.certKind) : kind === 'photo' ? '照片' : '文字资料'} · {who(x.user)}</span>{x.supervisor && <Tag c="a">须主管处理</Tag>}</button>)}
           </div>
-          <div style={{ flex: 1 }}>{cur == null ? <Card><Nothing>没有待审内容</Nothing></Card> : age ? <AgeCheck key={cur} id={cur} done={done} /> : <Review key={cur} id={cur} done={done} />}</div>
+          <div style={{ flex: 1 }}>{cur == null ? <Card><Nothing>没有待审内容</Nothing></Card> : age ? <AgeCheck key={cur} id={cur} done={done} /> : cert ? <Cert key={cur} id={cur} done={done} /> : <Review key={cur} id={cur} done={done} />}</div>
         </div>
       )}
     </Page>
@@ -120,6 +120,42 @@ function AgeCheck({ id, done }: { id: number; done: () => Promise<void> }) {
       </div>
       {ask === 'resubmit' && <Ask title="请会员补拍" label="哪里需要补拍（会显示给会员）" yes="发送" picks={d.reasons} placeholder="点上面的常用原因，或自己写，例如：证件右上角反光，看不清出生日期" onYes={(v) => send('resubmit', v)} onClose={() => setAsk(null)} max={300} />}
       {ask === 'fail' && <Ask title="年龄确认未通过" danger text="会停用账号，并禁止这张证件再次使用。只在未满 18 岁、冒用他人证件或伪造证件时使用。" label="原因（内部记录）" yes="停用账号" onYes={(v) => send('fail', v)} onClose={() => setAsk(null)} max={300} />}
+    </Card>
+  );
+}
+
+/** 单身、学历、收入证明。 */
+function Cert({ id, done }: { id: number; done: () => Promise<void> }) {
+  const [d, , e] = useLoad(() => api.get('/certs/' + id), [id]), { toast } = useA(), [b, act] = useAct();
+  const [on, setOn] = useState(''), [match, setMatch] = useState(false), [ask, setAsk] = useState(false);
+  const send = (action: string, reason?: string) => act(async () => { await api.post(`/certs/${id}/decide`, { action, reason, issuedOn: on || null, match }); await done(); }, action === 'approve' ? '已通过' : '已驳回，并通知了会员');
+  const approve = () => { if (!on || !match) toast('请填写开具日期，并确认内容一致'); else send('approve'); };
+  const fn = useRef(approve); fn.current = approve;
+  useEffect(() => { const k = (x: KeyboardEvent) => { if (typing(x) || x.repeat) return; if (x.key.toLowerCase() === 'a') fn.current(); if (x.key.toLowerCase() === 'r') setAsk(true); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  if (e) return <Card><Err e={e} /></Card>;
+  if (!d) return <Card><Loading /></Card>;
+  return (
+    <Card>
+      <Top u={d.user} t={label('certKind', d.kind)} at={d.at} />
+      <div className="cols" style={{ gap: 20 }}>
+        <div style={{ flex: 1.2, minWidth: 300 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div><p className="mu">身份证件</p><Zoom src={img(`/certs/${id}/0`)} alt="身份证件" style={{ width: '100%', height: 240 }} /></div>
+            {Array.from({ length: d.files }, (_, i) => <div key={i}><p className="mu">证明 {d.files > 1 ? i + 1 : ''}</p><Zoom src={img(`/certs/${id}/${i + 1}`)} alt={'证明 ' + (i + 1)} style={{ width: '100%', height: 240 }} /></div>)}
+          </div>
+          <p className="mu" style={{ marginTop: 12 }}>查看证明会记入操作日志。处理完成后这里就看不到图片了。</p>
+        </div>
+        <div style={{ flex: 1, minWidth: 270 }}>
+          <KV k="会员选择的种类">{d.docLabel}</KV>
+          <KV k="资料里填写的">{d.claimLabel}</KV>
+          <KV k="出生日期">{ymd(d.declaredBirth)}</KV>
+          <div style={{ height: 12 }} />
+          <div className="fld"><label className="lab" htmlFor="on">证明的开具日期<em>*</em></label><input id="on" type="date" className="inp" value={on} onChange={(x) => setOn(x.target.value)} />{d.kind === 'single' && <p className="help">须在最近 3 个月内。标识从这一天起显示 1 年。</p>}{d.kind === 'education' && <p className="help">毕业证书填毕业日期。</p>}{d.kind === 'income' && <p className="help">须是最近一年的收入。只有年份时，填那一年的 12 月 31 日。</p>}</div>
+          <label className="ckl"><input type="checkbox" checked={match} onChange={(x) => setMatch(x.target.checked)} /><span>证明上的姓名、出生日期和证件一致，内容和资料里填写的一致</span></label>
+          <div className="acts l"><button className="btn pri" disabled={b} onClick={approve}>通过<span className="key">A</span></button><button className="btn dan" disabled={b} onClick={() => setAsk(true)}>驳回<span className="key">R</span></button></div>
+        </div>
+      </div>
+      {ask && <Ask title="驳回证明" label="原因（会显示给会员）" yes="驳回" picks={d.reasons} onYes={(v) => send('reject', v)} onClose={() => setAsk(false)} max={300} />}
     </Card>
   );
 }

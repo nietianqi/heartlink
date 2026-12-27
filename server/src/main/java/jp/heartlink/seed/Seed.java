@@ -19,6 +19,7 @@ import java.util.List;
  * 启动时的初始数据。
  * 1. 生产环境：设置 ADMIN_LOGIN、ADMIN_PASSWORD 后首次启动会创建第一个管理员。
  * 2. 开发环境：SEED=true 且数据库为空时，写入演示会员和各角色的后台账号（人物、照片都是虚构的）。
+ *    SEED=full 时再加上更多会员、聊天、约见面、证明和红娘记录，见 Story。
  */
 @Component
 public class Seed implements ApplicationRunner {
@@ -33,11 +34,12 @@ public class Seed implements ApplicationRunner {
     private final PhotoController photos;
     private final AppProps props;
     private final Cfg cfg;
-    private final boolean seed;
+    private final Story story;
+    private final boolean seed, full;
     private final String login, password;
 
-    public Seed(Db db, AppClock clock, Crypto crypto, Otp otp, PhotoController photos, AppProps props, Cfg cfg, @Value("${app.seed:false}") boolean seed, @Value("${ADMIN_LOGIN:}") String login, @Value("${ADMIN_PASSWORD:}") String password) {
-        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.photos = photos; this.props = props; this.cfg = cfg; this.seed = seed; this.login = login; this.password = password;
+    public Seed(Db db, AppClock clock, Crypto crypto, Otp otp, PhotoController photos, AppProps props, Cfg cfg, Story story, @Value("${app.seed:false}") String seed, @Value("${ADMIN_LOGIN:}") String login, @Value("${ADMIN_PASSWORD:}") String password) {
+        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.photos = photos; this.props = props; this.cfg = cfg; this.story = story; this.full = seed.equalsIgnoreCase("full"); this.seed = full || seed.equalsIgnoreCase("true"); this.login = login; this.password = password;
     }
 
     @Override public void run(ApplicationArguments args) {
@@ -49,7 +51,7 @@ public class Seed implements ApplicationRunner {
         } else if (noStaff && seed && !props.prod()) {
             for (String[] s : STAFF) staff(s[0], s[1], s[2], s[0].equals("reviewer2"), DEV_PASSWORD);
         }
-        if (seed && !props.prod() && !db.exists("select 1 from users")) demo();
+        if (seed && !props.prod() && !db.exists("select 1 from users")) db.run(this::demo); // 一次提交，免得后台任务按写到一半的数据生成推荐
     }
 
     private void staff(String login, String name, String role, boolean lead, String pass) {
@@ -81,7 +83,10 @@ public class Seed implements ApplicationRunner {
         LocalDateTime now = clock.now();
         Random rnd = new Random(7);
         long i = 0;
-        for (Object[] p : M) {
+        List<Object[]> all = new ArrayList<>(Arrays.asList(M));
+        if (full) all.addAll(Arrays.asList(Story.MORE));
+        Map<String, Long> ids = new LinkedHashMap<>();
+        for (Object[] p : all) {
             i++;
             boolean male = p[1].equals("m");
             String phone = "+8190000000%02d".formatted(i);
@@ -90,9 +95,10 @@ public class Seed implements ApplicationRunner {
             int lo = male ? 24 : 26, hi = male ? 38 : 42;
             long id = db.insert("insert into users(member_no,phone_enc,phone_hash,status,gender,birth_date,pref,city,declaration,profile_status,age_status,live_verified,verified_at,settings,filters,created_at,last_active_at,open_count) values(?,?,?,'open',?,?,?,?,'{}','approved','approved',?,?,'{}','{}',?,?,3)",
                 Crypto.hex(8), crypto.enc(phone), otp.hash("sms", phone), p[1], birth, p[3], p[4], rnd.nextInt(4) > 0, joined.plusDays(1), joined, active);
+            ids.put((String) p[0], id);
             db.exec("update users set member_no=? where id=?", "M-" + (10000 + id), id);
             db.exec("insert into profiles(user_id,nickname,occupation,bio,ideal_note,hometown,draft,height,marriage,has_children,education,marry_when,income,smoking,drinking,accept_children,years_in_japan,stay_plan,tags,hidden_fields,ideal_age_min,ideal_age_max,ideal_prefs,completeness,updated_at) values(?,?,?,?,?,?,'{}',?,?,?,?,?,?,?,?,?,?,?,?,'[]',?,?,'[]',?,?)",
-                id, p[0], p[5], p[13], "希望对方诚实、情绪稳定，愿意一起在日本长期生活。", List.of("上海", "大连", "成都", "福州", "沈阳", "杭州").get(rnd.nextInt(6)), p[6], p[9], p[0].equals("沐言") ? "with_me" : "no", p[7], p[10], p[8], p[11],
+                id, p[0], p[5], p[13], "希望对方诚实、情绪稳定，愿意一起在日本长期生活。", List.of("上海", "大连", "成都", "福州", "沈阳", "杭州").get(rnd.nextInt(6)), p[6], p[9], List.of("沐言", "家齐", "佳禾").contains(p[0]) ? "with_me" : p[0].equals("楚河") ? "not_with_me" : "no", p[7], p[10], p[8], p[11],
                 rnd.nextBoolean() ? "sometimes" : "no", rnd.nextBoolean() ? "yes" : "maybe", 3 + rnd.nextInt(10), "long", Json.str(List.of(((String) p[12]).split(","))), lo, hi, 80 + rnd.nextInt(20), now);
             for (int k = 0; k < 2; k++) {
                 BufferedImage im = portrait(male, (int) i * 10 + k);
@@ -103,7 +109,8 @@ public class Seed implements ApplicationRunner {
         // 演示环境打开付费功能，方便查看套餐页；经营者信息保持空白
         cfg.set("billing", Json.map("enabled", true), null);
         cfg.set("super", Json.map("enabled", true, "price", 200, "validDays", 90, "dailyMax", 10), null);
-        LoggerFactory.getLogger(Seed.class).info("已写入 {} 位演示会员：手机号 090-0000-0001 起，验证码显示在登录页", M.length);
+        if (full) story.write(ids);
+        LoggerFactory.getLogger(Seed.class).info("已写入 {} 位演示会员：手机号 090-0000-0001 起，验证码显示在登录页", all.size());
     }
 
     /** 扁平插画头像，代替真人照片。 */

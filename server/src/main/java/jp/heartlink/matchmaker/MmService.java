@@ -267,7 +267,7 @@ public class MmService {
         long id = contract.lng("userId");
         Row me = recs.me(id);
         Filters f = criteria(me, contract);
-        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.income,p.tags,p.completeness from users u join profiles p on p.user_id=u.id");
+        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.income,p.tags,p.answers,p.completeness from users u join profiles p on p.user_id=u.id");
         List<Object> a = new ArrayList<>();
         poolSql(s, a, me, id);
         f.sql(s, a, clock.today());

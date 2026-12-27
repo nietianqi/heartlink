@@ -29,7 +29,7 @@ public class Site {
 
     /** App 自己的页面（需要登录或只在 App 里有意义），不收录。和 web/src/main.tsx 的路由保持一致，SiteTest 会核对。 */
     static final Pattern APP = Pattern.compile("/(login/(sms|email)|onboarding|progress|age|u/\\d+|filters|likes|chat(/\\d+)?|support|plans|checkout/\\w+|membership|card/return|dev/card"
-        + "|mm(/book|/rec/\\d+|/contract/\\d+)?|me(/edit)?|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
+        + "|mm(/book|/rec/\\d+|/contract/\\d+)?|me(/edit)?|certs|values|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
     private static final Pattern BOT = Pattern.compile("(?i)bot|crawl|spider|slurp|preview|fetch|headless|lighthouse|monitor|python|curl|wget|java|go-http|facebookexternalhit|^$");
     private static final Pattern IF = Pattern.compile("\\{\\{if (\\w+)}}(.*?)(?:\\{\\{else}}(.*?))?\\{\\{end}}", Pattern.DOTALL);
     private static final Pattern VAR = Pattern.compile("\\{\\{([^{}]+)}}");
@@ -127,9 +127,46 @@ public class Site {
             s.setHeader("Vary", "Cookie");
             if (inApp(q)) return false; // 已登录或从桌面图标打开：进入 App
         }
+        Page other = other(p);
+        if (other != null && !p.type.equals("legal")) {
+            s.setHeader("Vary", "Cookie, Accept-Language");
+            if (toOther(p, other, q, s)) {
+                s.setStatus(302);
+                s.setHeader("Cache-Control", "no-store");
+                s.setHeader("Location", other.url() + (q.getQueryString() == null ? "" : "?" + q.getQueryString()));
+                return true;
+            }
+        }
         s.setHeader("Content-Language", p.code());
         send(q, s, "text/html", render(p));
         return true;
+    }
+
+    /** 同一页的另一种语言；没有时返回 null。 */
+    private Page other(Page p) { return pages.get(new Page(p.ja() ? "zh" : "ja", p.path, "", "", "", "", "", "", null, null, null, 0, "").url()); }
+
+    /**
+     * 从站外打开时，要不要换到另一种语言：先看以前选过的语言，没选过再看浏览器（跟随系统）的首选语言。
+     * 在站内点来点去不换；点“中文／日本語”就是选语言，记住一年。搜索引擎不换，两种语言才都能收录。法务条款不换，签约时看的就是链接指向的那一版。
+     */
+    private boolean toOther(Page p, Page other, HttpServletRequest q, HttpServletResponse s) {
+        String from = inside(q);
+        if (from != null) {
+            if (from.equals(other.url())) Lang.remember(s, p.lang, props.https());
+            return false;
+        }
+        if ("same-origin".equals(q.getHeader("Sec-Fetch-Site")) || BOT.matcher(Objects.toString(q.getHeader("User-Agent"), "")).find()) return false;
+        String want = Lang.chosen(q);
+        if (want == null) want = Lang.accepted(q.getHeader("Accept-Language"));
+        return want != null && !want.equals(p.lang);
+    }
+
+    /** 从本站的哪个地址点过来的；不是从本站来的返回 null。 */
+    private static String inside(HttpServletRequest q) {
+        try {
+            URI r = new URI(Objects.toString(q.getHeader("Referer"), ""));
+            return r.getAuthority() != null && r.getAuthority().equalsIgnoreCase(q.getHeader("Host")) ? r.getPath().isEmpty() ? "/" : r.getPath() : null;
+        } catch (java.net.URISyntaxException e) { return null; }
     }
 
     private static boolean inApp(HttpServletRequest q) {
@@ -406,7 +443,7 @@ public class Site {
             }
             h.append("<script type=\"application/ld+json\">").append(Json.str(ld(p, body, crumbs, og)).replace("<", "\\u003c")).append("</script>\n");
         }
-        h.append("<meta name=\"theme-color\" content=\"#ffffff\">\n<meta name=\"format-detection\" content=\"telephone=no\">\n<link rel=\"alternate\" type=\"application/atom+xml\" title=\"HeartLink 文章\" href=\"/feed.xml\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" href=\"/icons/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n<style>").append(css).append("</style>\n</head>\n<body>\n");
+        h.append("<meta name=\"theme-color\" content=\"#ffffff\">\n<meta name=\"format-detection\" content=\"telephone=no\">\n<link rel=\"alternate\" type=\"application/atom+xml\" title=\"HeartLink 文章\" href=\"/feed.xml\">\n<link rel=\"manifest\" href=\"").append(p.ja() ? "/manifest.ja.webmanifest" : "/manifest.webmanifest").append("\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" href=\"/icons/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n<style>").append(css).append("</style>\n</head>\n<body>\n");
         List<Page> menu = menu(p.lang);
         String links = menu.stream().map(x -> "<a href=\"" + x.url() + "\"" + (x == p ? " aria-current=\"page\"" : "") + ">" + esc(x.name) + "</a>").collect(Collectors.joining());
         Page other = pages.get(ja ? p.path : p.path.equals("/") ? "/ja" : "/ja" + p.path);

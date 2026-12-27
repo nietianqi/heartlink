@@ -37,16 +37,17 @@ public class Cfg {
             "rejects", Json.map(
                 "photo", List.of("不是本人或疑似网图", "看不清脸", "含其他人", "含联系方式或二维码", "裸露或不雅"),
                 "profile", List.of("不是本人的真实资料", "含联系方式", "含广告或推销内容", "用语不雅或有攻击性"),
-                "age", List.of("证件照片模糊、反光或没有拍全", "看不到出生日期", "证件已过期", "手持证件照看不清本人的脸", "证件类型不在可用范围内")),
+                "age", List.of("证件照片模糊、反光或没有拍全", "看不到出生日期", "证件已过期", "手持证件照看不清本人的脸", "证件类型不在可用范围内"),
+                "cert", List.of("照片模糊或没有拍全", "姓名或出生日期和证件不一致", "和资料里填写的内容不一致", "单身证明的开具日期超过 3 个月", "这种文件不能证明这一项")),
             "risk", Json.map("hitLimit", 3, "reportLimit", 2, "rules", List.of(
-                rule("invest", "投资推销", "fraud", List.of("投资", "理财", "炒股", "收益", "翻倍", "稳赚", "外汇", "期货", "带你赚", "返利"), List.of()),
+                rule("invest", "投资推销", "fraud", List.of("投资", "投資", "儲か", "副業", "理财", "炒股", "收益", "翻倍", "稳赚", "外汇", "期货", "带你赚", "返利"), List.of()),
                 rule("crypto", "虚拟货币", "fraud", List.of("虚拟货币", "数字货币", "加密货币", "比特币", "以太坊", "USDT", "币圈", "仮想通貨"), List.of()),
                 rule("account", "开户", "fraud", List.of("开户", "入金", "交易平台", "内部消息"), List.of()),
-                rule("money", "借钱、转账", "fraud", List.of("借钱", "借我", "借点", "转账", "汇款", "打钱", "周转", "垫付", "礼品卡", "PayPay送", "代购垫"), List.of()),
+                rule("money", "借钱、转账", "fraud", List.of("お金を貸", "お金貸", "振り込", "振込", "送金", "ギフトカード", "借钱", "借我", "借点", "转账", "汇款", "打钱", "周转", "垫付", "礼品卡", "PayPay送", "代购垫"), List.of()),
                 rule("link", "外部链接", "contact", List.of(), List.of("https?://\\S+", "www\\.\\S+", "\\b[a-z0-9-]+\\.(com|net|cn|jp|io|top|xyz|vip|cc|me)\\b")),
-                rule("contact", "站外联系方式", "contact", List.of("加我line", "加line", "line id", "lineid", "微信号", "加微信", "加我微信", "加v", "vx", "qq号", "whatsapp", "telegram"),
+                rule("contact", "站外联系方式", "contact", List.of("line交換", "ライン交換", "カカオ", "加我line", "加line", "line id", "lineid", "微信号", "加微信", "加我微信", "加v", "vx", "qq号", "whatsapp", "telegram"),
                     List.of("(微信|wechat|wx|line)[：: ]*[a-z0-9_-]{5,}", "0[789]0[- ]?\\d{4}[- ]?\\d{4}", "\\+81[- ]?\\d", "1[3-9]\\d{9}"))),
-                "meetWords", List.of("见面", "见个面", "约饭", "吃个饭", "喝咖啡", "喝杯咖啡", "周末有空", "出来玩", "在哪见")),
+                "meetWords", List.of("见面", "见个面", "约饭", "吃个饭", "喝咖啡", "喝杯咖啡", "周末有空", "出来玩", "在哪见", "会いましょう", "会いませんか", "お会いし", "ご飯行", "お茶しま")),
             "mm", Json.map("quota", 3, "months", 3, "replyDays", 3, "carryOver", true),
             "seller", Json.map("name", "", "representative", "", "address", "", "phone", "", "email", "", "invoiceNo", "", "datingNo", ""),
             "welcome", Json.map("points", List.of(

@@ -87,6 +87,93 @@ const flows = {
     same((await b.text()).includes('最近有个投资机会'), false, '删除前的消息还在显示');
   },
 
+  '按浏览器语言显示日文，可以换回中文': async ({ web }) => {
+    const p = await web('ja');
+    await p.goto('/');
+    await p.until(`location.pathname==='/ja'`);
+    await p.click('無料で登録する');
+    await p.until(`location.pathname==='/login/sms'`);
+    await p.until(`document.documentElement.lang==='ja'`);
+    await p.fill('#t', phone(6));
+    await p.click('認証コードを送る');
+    await p.see('認証コードは');
+    await p.fill('.code input', (await p.text()).match(/認証コードは\D*(\d{6})/)[1]);
+    await p.see('今日のおすすめ');
+    for (const u of ['/settings', '/filters', '/certs', '/values', '/mm', '/plans', '/support', '/safety', '/install']) { // 没有会员自己写的内容的页面，不应该出现简体字
+      await p.goto(u);
+      await p.until(`!document.querySelector('.spin,.load')&&document.body.innerText.length>30`);
+      await sleep(250);
+      const left = await p.ev(`(()=>{const w=document.createTreeWalker(document.getElementById('root'),4),o=[];for(let n;n=w.nextNode();){const t=n.data.trim();if(/[们这谁说吗么证请询级员资审时间还没对现发设]/.test(t))o.push(t.slice(0,40))}return o})()`);
+      same(JSON.stringify(left), '[]', `日文界面 ${u} 里的中文`);
+    }
+    await p.goto('/settings');
+    await p.click('表示言語');
+    await p.click('中文');
+    await p.see('界面语言');
+    await p.goto('/ja/pricing'); // 自己选过中文以后，不再按浏览器语言跳到日文
+    await p.until(`location.pathname==='/pricing'`);
+  },
+
+  '提交单身证明和审核': async ({ web, admin, srv }) => {
+    const [p, a] = await Promise.all([web(), admin()]);
+    await Promise.all([p.login(phone(8)), a.staff('reviewer2')]);
+    await p.goto('/certs');
+    await p.click('提交证明'); // 第一项是单身证明
+    await p.click('独身证明书');
+    const put = (n) => p.ev(`new Promise((ok)=>{const c=document.createElement('canvas');c.width=900;c.height=640;const x=c.getContext('2d');x.fillStyle='#eee';x.fillRect(0,0,900,640);x.fillStyle='#333';x.font='40px sans-serif';x.fillText('SAMPLE',300,300);c.toBlob((b)=>{const i=[...document.querySelectorAll('input[type=file]')].at(${n}),d=new DataTransfer();d.items.add(new File([b],'a.jpg',{type:'image/jpeg'}));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}));setTimeout(ok,500)},'image/jpeg')})`);
+    await put(0);
+    await put(-1);
+    await p.click('提交审核');
+    await p.see('审核中');
+    await a.goto('/reviews?kind=cert');
+    await a.see('独身证明书');
+    await a.until(`[...document.images].length>=2&&[...document.images].every((i)=>i.complete&&i.naturalWidth)`, 8000, '证明和证件的图像');
+    await a.fill('input[type=date]', srv.sql('select curdate()'));
+    await a.ev(`document.querySelector('.rv input[type=checkbox],form input[type=checkbox],input[type=checkbox]').click()`);
+    await a.click('通过');
+    for (let i = 0; i < 50 && srv.sql('select status from certs where user_id=8') !== 'approved'; i++) await sleep(100);
+    same(srv.sql('select status from certs where user_id=8'), 'approved', '审核结果');
+    await p.goto('/certs');
+    await p.see('标识显示到');
+  },
+
+  '价值观问答和约见面': async ({ web, srv }) => {
+    const [a, b] = await Promise.all([web(), web()]);
+    await Promise.all([a.login(phone(2)), b.login(phone(10))]);
+    for (const p of [a, b]) {
+      await p.goto('/values');
+      for (const t of ['长期在日本', '想要', '放在一起管', '两个人都继续工作', '一人一半', p === a ? '当天说清楚' : '写下来慢慢说']) { await p.click(t); await sleep(150); }
+      await p.see('已经可以看到合拍度了');
+    }
+    await a.goto('/u/10');
+    await a.see('有矛盾时怎么办'); // 只提示可以聊的话题，不说对方选了什么
+    same((await a.text()).includes('写下来慢慢说'), false, '看到了对方的回答');
+    const post = (p, u, body) => p.ev(`fetch(${JSON.stringify(u)},{method:'POST',headers:{'Content-Type':'application/json','X-HL':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then((r)=>r.json())`);
+    await post(a, '/api/likes', { to: 10 });
+    const { match: { threadId } } = await post(b, '/api/likes', { to: 2 });
+    await post(a, `/api/threads/${threadId}/messages`, { text: '周末一起喝咖啡吗' });
+    await a.goto('/chat/' + threadId);
+    await b.goto('/chat/' + threadId);
+    await a.click('想见面');
+    await a.ev(`[...document.querySelectorAll('.sheet button')].find((x)=>x.innerText.includes('先悄悄记下')).click()`);
+    await a.see('已记下你想见面');
+    same((await b.text()).includes('你们都想见面'), false, '对方提前知道了');
+    await b.click('想见面');
+    await b.ev(`[...document.querySelectorAll('.sheet button')].find((x)=>x.innerText.includes('先悄悄记下')).click()`);
+    await b.until(`!document.querySelector('.sheet')`);
+    await b.click('约时间地点');
+    await b.fill('#da', new Date(Date.now() + 2 * 864e5 + 9 * 36e5).toISOString().slice(0, 11) + '14:00');
+    await b.fill('#dp', '上野站公园口的咖啡店');
+    await b.click('发给对方');
+    await a.see('想约你见面');
+    await a.click('同意');
+    await b.see('见面约好了');
+    same(srv.sql('select status from date_plans'), 'accepted', '约定的状态');
+    await a.click('取消见面');
+    await a.click('取消见面');
+    await b.see('取消了');
+  },
+
   '开通会员和取消续费': async ({ web, srv }) => {
     const p = await web();
     await p.login(phone(3));
@@ -189,7 +276,7 @@ const srv = await start();
 const browser = await launch();
 let failed = 0;
 await Promise.all(Object.entries(flows).filter(([n]) => !only.length || only.some((x) => n.includes(x))).map(async ([name, flow]) => {
-  const t = Date.now(), pages = [], open = (base, w, h) => async () => { const p = await browser.page(base, w, h); pages.push(p); return p; };
+  const t = Date.now(), pages = [], open = (base, w, h) => async (lang) => { const p = await browser.page(base, w, h, 1, lang); pages.push(p); return p; };
   try {
     await flow({ web: open(srv.web, 375, 667), admin: open(srv.admin, 1360, 800), srv });
     const errors = pages.flatMap((p) => p.errors).filter((e) => !/status of 4\d\d/.test(e)); // 401、422 等是流程里预期的回应

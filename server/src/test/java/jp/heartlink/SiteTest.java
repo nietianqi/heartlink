@@ -128,7 +128,7 @@ class SiteTest extends TestBase {
         Res r = h.get("/pricing/?from=x");
         assertEquals(301, r.status());
         assertEquals("/pricing?from=x", header(r, "Location"));
-        for (String p : List.of("/nope", "/ja/articles", "/assets/none.js", "/wp-login.php/", "/pricing/a")) {
+        for (String p : List.of("/nope", "/ja/areas", "/assets/none.js", "/wp-login.php/", "/pricing/a")) {
             Res n = h.get(p);
             assertEquals(404, n.status(), p);
             assertEquals("", header(n, "Location"), "不能变成任意跳转");

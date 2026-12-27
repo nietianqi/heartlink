@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "HeartLink",
+  "short_name": "HeartLink",
+  "description": "日本で暮らす中国人の真剣な婚活",
+  "lang": "ja",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "categories": ["social", "lifestyle"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "今日のおすすめ", "url": "/" },
+    { "name": "メッセージ", "url": "/chat" }
+  ]
+}

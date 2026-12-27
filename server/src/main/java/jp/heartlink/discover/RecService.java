@@ -98,7 +98,7 @@ public class RecService {
     private List<Scored> query(Row me, Filters f, LocalDate day) {
         LocalDateTime now = clock.now();
         long id = me.lng("id");
-        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.tags,p.completeness,"
+        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.tags,p.answers,p.completeness,"
             + " (select l.is_super from likes l where l.from_id=u.id and l.to_id=? and l.status='active' and l.expires_at>? limit 1) liked,"
             + " (select plan from subscriptions x where x.user_id=u.id and x.status in ('active','grace') order by (x.plan='SVIP') desc limit 1) plan,"
             + " (select count(*) from recs r where r.user_id=? and r.target_id=u.id and r.day>=? and r.state='pending') seen"
@@ -158,7 +158,10 @@ public class RecService {
         common.retainAll(c.strings("tags"));
         s += 0.1 * Math.min(1, common.size() / 3.0);
         if (!common.isEmpty() && why != null) why.add("共同兴趣：" + String.join("、", common));
-        return s;
+        // 两个人都做过价值观问答时，合拍度占两成；没做过的不加也不减
+        Integer p = Values.percent(me.obj("answers"), c.obj("answers"));
+        if (p != null && why != null) why.add("价值观合拍度 " + p + "%");
+        return p == null ? s : 0.8 * s + 0.2 * p / 100;
     }
 
     /** a 能不能接受 b 的子女情况。 */
