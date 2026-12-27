@@ -163,6 +163,7 @@ const flows = {
     await b.until(`!document.querySelector('.sheet')`);
     await b.click('约时间地点');
     await b.fill('#da', new Date(Date.now() + 2 * 864e5 + 9 * 36e5).toISOString().slice(0, 11) + '14:00');
+    same(await b.ev(`Number(document.querySelector('#da').min.slice(-2))%5`), 0, '最早时间要落在 5 分钟的格子上，否则整点会被浏览器判为无效');
     await b.fill('#dp', '上野站公园口的咖啡店');
     await b.click('发给对方');
     await a.see('想约你见面');

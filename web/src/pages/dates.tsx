@@ -48,7 +48,7 @@ function Propose({ id, onClose, onDone }: { id: number; onClose: () => void; onD
   return (
     <Sheet title="约时间和地点" onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); send(); }} style={{ marginTop: 10 }}>
-        <Field label="时间" req hint="日本时间" htmlFor="da"><input id="da" className="inp" type="datetime-local" step={300} min={local(Date.now() + 3600e3)} max={local(Date.now() + 60 * 86400e3)} value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
+        <Field label="时间" req hint="日本时间" htmlFor="da"><input id="da" className="inp" type="datetime-local" step={300} min={local(Math.ceil((Date.now() + 3600e3) / 300e3) * 300e3)} max={local(Date.now() + 60 * 86400e3)} value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
         <Field label="做什么" req><Chips group="dateKind" value={f.kind} onChange={(v) => setF({ ...f, kind: v })} /></Field>
         <Field label="地点" req hint="车站、商场等人多的地方" htmlFor="dp"><input id="dp" className="inp" maxLength={60} placeholder="例如：新宿站南口附近的咖啡店" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} /></Field>
         <Field label="补充说明" hint="选填" htmlFor="dn"><input id="dn" className="inp" maxLength={100} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
