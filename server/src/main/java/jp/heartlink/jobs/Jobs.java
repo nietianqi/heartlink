@@ -4,7 +4,8 @@ import jp.heartlink.billing.Billing;
 import jp.heartlink.chat.*;
 import jp.heartlink.common.*;
 import jp.heartlink.discover.*;
-import jp.heartlink.matchmaker.MmService;
+import jp.heartlink.matchmaker.*;
+import jp.heartlink.meetup.Meetups;
 import jp.heartlink.member.*;
 import jp.heartlink.notify.*;
 import jp.heartlink.site.Site;
@@ -28,6 +29,9 @@ public class Jobs {
     private final AccountService accounts;
     private final Billing billing;
     private final MmService mm;
+    private final Singles singles;
+    private final Marriages marriages;
+    private final Meetups meetups;
     private final ChatService chat;
     private final DatePlans dates;
     private final Notifier notifier;
@@ -35,8 +39,8 @@ public class Jobs {
     private final Storage storage;
     private final Site site;
 
-    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, ChatService chat, DatePlans dates, Notifier notifier, Outbox outbox, Storage storage, Site site) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.chat = chat; this.dates = dates; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
+    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, Singles singles, Marriages marriages, Meetups meetups, ChatService chat, DatePlans dates, Notifier notifier, Outbox outbox, Storage storage, Site site) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.singles = singles; this.marriages = marriages; this.meetups = meetups; this.chat = chat; this.dates = dates; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
     }
 
     private interface Task { void run() throws Exception; }
@@ -63,6 +67,8 @@ public class Jobs {
         safe("billing", billing::tick);
         safe("stale-orders", billing::closeStale);
         safe("matchmaker", mm::tick);
+        safe("singles", singles::tick);
+        safe("meetups", meetups::tick);
         safe("likes", likes::expireLikes);
         safe("waitlist", waitlist::release);
         safe("purge", accounts::purgeDue);
@@ -73,6 +79,9 @@ public class Jobs {
         daily("search-engines", LocalTime.of(4, 0), today, site::announce);
         daily("likes-digest", LocalTime.of(20, 0), today, this::likesDigest);
         daily("meeting-reminder", LocalTime.of(18, 0), today, mm::remindMeetings);
+        daily("single-reminder", LocalTime.of(18, 0), today, singles::remind);
+        daily("meetup-reminder", LocalTime.of(18, 0), today, meetups::remind);
+        daily("marriage-fee", LocalTime.of(12, 0), today, marriages::remind);
         daily("date-reminder", LocalTime.of(18, 0), today, dates::remind);
         daily("date-after", LocalTime.of(12, 0), today, dates::after);
         safe("review-alert", this::reviewAlert);

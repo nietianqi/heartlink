@@ -93,6 +93,11 @@ public class OpsController {
         return Json.map("value", cfg.get(key));
     }
 
+    private static final Set<String> PRICES = Set.of("super.price", "single.price", "trial.price", "target.price", "target.successFee", "meetups.price");
+    private static final Map<String, int[]> RANGES = Map.ofEntries(Map.entry("terms.remindDays", new int[]{1, 30}), Map.entry("terms.leaveMonths", new int[]{1, 60}), Map.entry("invite.rewardDays", new int[]{0, 90}), Map.entry("invite.perMember", new int[]{0, 1000}),
+        Map.entry("single.replyDays", new int[]{1, 14}), Map.entry("single.payDays", new int[]{1, 14}), Map.entry("single.openMax", new int[]{1, 20}), Map.entry("trial.quota", new int[]{1, 20}), Map.entry("target.months", new int[]{1, 12}), Map.entry("target.quota", new int[]{1, 50}),
+        Map.entry("target.refundDays", new int[]{0, 365}), Map.entry("target.payDays", new int[]{1, 90}), Map.entry("target.reportDays", new int[]{1, 60}), Map.entry("meetups.pickHours", new int[]{1, 336}), Map.entry("meetups.pickMax", new int[]{1, 50}), Map.entry("mm.maxClients", new int[]{1, 200}));
+
     /** 类型必须和默认值一致；数字不能为负（-1 表示不限的额度除外）；正则必须能编译。 */
     private void validate(String path, Object def, Object v) {
         if (def instanceof Map<?, ?> d) {
@@ -110,7 +115,8 @@ public class OpsController {
                 for (String p : Json.strings(((Map<?, ?>) r).get("patterns"))) try { Pattern.compile(p); } catch (PatternSyntaxException e) { throw ApiException.bad("正则写错了：" + p); }
             }
         }
-        if (path.equals("super.price")) ApiException.check(((Number) v).intValue() >= 50, "单价不能低于 50 日元（支付服务商的最低金额）");
+        if (PRICES.contains(path) || path.startsWith("prices.")) ApiException.check(((Number) v).intValue() >= 50, "价格不能低于 50 日元（支付服务商的最低金额）");
+        if (RANGES.get(path) instanceof int[] r) ApiException.check(((Number) v).intValue() >= r[0] && ((Number) v).intValue() <= r[1], path + " 应在 " + r[0] + "–" + r[1] + " 之间");
         if (path.equals("billing.enabled") && Boolean.TRUE.equals(v)) ApiException.check(!cfg.s("seller.name").isBlank() && !cfg.s("seller.address").isBlank(), "请先填写经营者信息（特商法表记）再打开付费功能");
     }
 

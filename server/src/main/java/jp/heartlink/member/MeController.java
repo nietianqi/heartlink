@@ -35,7 +35,7 @@ public class MeController {
     /** 不登录也能读的公开信息：开放城市、价格、经营者信息、欢迎页文案。 */
     @Open @GetMapping("/public")
     public Map<String, Object> pub() {
-        return Json.map("openPrefs", cfg.get("openPrefs"), "billing", cfg.get("billing"), "prices", cfg.get("prices"), "super", cfg.get("super"), "quotas", cfg.get("quotas"), "mm", cfg.get("mm"),
+        return Json.map("openPrefs", cfg.get("openPrefs"), "billing", cfg.get("billing"), "prices", cfg.get("prices"), "super", cfg.get("super"), "quotas", cfg.get("quotas"), "mm", cfg.get("mm"), "terms", cfg.get("terms"), "invite", cfg.get("invite"), "single", cfg.get("single"), "trial", cfg.get("trial"), "target", cfg.get("target"), "meetups", cfg.get("meetups"), "partners", cfg.get("partners"),
             "seller", cfg.get("seller"), "idImageDays", cfg.i("review.idImageDays"), "welcome", Json.map("points", cfg.maps("welcome.points").stream().map(p -> Json.map("title", Lang.t((String) p.get("title")), "text", Lang.t((String) p.get("text")))).toList()), "vapid", push.publicKey(), "dev", !props.prod(), "payProvider", props.pay().provider(), "stripeKey", props.pay().stripePublishable());
     }
 
@@ -77,7 +77,8 @@ public class MeController {
                 + db.num("select count(*) from matches x join threads t on t.match_id=x.id where x.status='active' and x.first_message_at is null and ((x.a_id=? and not x.seen_a) or (x.b_id=? and not x.seen_b))", id, id),
             "notices", db.num("select count(*) from notifications where user_id=? and read_at is null", id),
             "likes", db.num("select count(*) from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>? and u.status='open' and not u.paused", id, now),
-            "mm", db.num("select count(*) from mm_recs where (client_id=? and status='wait_a') or (target_id=? and status='wait_b')", id, id)));
+            "mm", db.num("select count(*) from mm_recs where (client_id=? and status='wait_a') or (target_id=? and status='wait_b')", id, id)
+                + db.num("select count(*) from mm_singles where (to_id=? and status='asking') or (from_id=? and status='agreed')", id, id) + db.num("select count(*) from mm_marriages where user_id=? and status in ('reported','confirmed')", id)));
         // 还没看过的配对：下次打开 App 时弹出配对成功页
         Row m = db.one("select id, if(a_id=?,b_id,a_id) peer from matches where status='active' and ((a_id=? and not seen_a) or (b_id=? and not seen_b)) order by id desc limit 1", id, id, id);
         if (m != null) out.put("newMatch", Json.map("id", m.lng("id"), "peer", cards.brief(List.of(m.lng("peer"))).get(m.lng("peer")), "openers", accounts.openers(id, m.lng("peer")), "threadId", db.num("select id from threads where match_id=?", m.lng("id"))));

@@ -5,6 +5,7 @@ import jp.heartlink.billing.Plans;
 import jp.heartlink.common.*;
 import jp.heartlink.member.*;
 import jp.heartlink.notify.Notifier;
+import jp.heartlink.safety.RiskEngine;
 import org.springframework.stereotype.Component;
 
 import java.time.*;
@@ -22,15 +23,27 @@ public class LikeService {
     private final Events events;
     private final Cards cards;
     private final AccountService accounts;
+    private final RiskEngine risk;
 
-    public LikeService(Db db, AppClock clock, Cfg cfg, Plans plans, Visibility vis, Notifier notifier, Events events, Cards cards, AccountService accounts) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.vis = vis; this.notifier = notifier; this.events = events; this.cards = cards; this.accounts = accounts;
+    public LikeService(Db db, AppClock clock, Cfg cfg, Plans plans, Visibility vis, Notifier notifier, Events events, Cards cards, AccountService accounts, RiskEngine risk) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.vis = vis; this.notifier = notifier; this.events = events; this.cards = cards; this.accounts = accounts; this.risk = risk;
     }
 
-    public Map<String, Object> like(Member me, long to, boolean isSuper) {
+    /** 超级喜欢可以附一句话：不能带联系方式，审核通过后对方才看得到。 */
+    private String note(String s, boolean isSuper) {
+        if (s == null) return null;
+        ApiException.check(isSuper && cfg.b("super.note"), "只有超级喜欢可以附一句话");
+        List<RiskEngine.Hit> hits = risk.check(s);
+        ApiException.check(hits.stream().noneMatch(h -> h.kind().equals("contact")), "附的话里不能写联系方式或链接");
+        ApiException.check(hits.isEmpty(), "这句话不能发送，请换一种说法");
+        return s;
+    }
+
+    public Map<String, Object> like(Member me, long to, boolean isSuper, String text) {
         me.needVerified();
         LocalDateTime now = clock.now();
         me.needFree(now, 1);
+        String note = note(text, isSuper);
         ApiException.check(to != me.id(), "不能喜欢自己");
         Long match = db.tx(() -> {
             // 按编号顺序锁住双方，两人同时点喜欢时也只会配对一次
@@ -47,8 +60,10 @@ public class LikeService {
             } else if (!plans.take(me.id(), "like", plans.dayKey(), plans.quota(tier, "likes")))
                 throw new ApiException(403, "like_quota", "今天的喜欢次数用完了，明天 5:00 恢复", "tier", tier.tier());
             LocalDateTime until = now.plusDays(cfg.i("recs.likeDays"));
-            if (mine != null) db.exec("update likes set is_super=1, created_at=?, expires_at=? where id=?", now, until, mine.lng("id"));
-            else db.insert("insert into likes(from_id,to_id,is_super,status,created_at,expires_at,blur_token) values(?,?,?,'active',?,?,?)", me.id(), to, isSuper, now, until, Crypto.hex(16));
+            long lid;
+            if (mine != null) { lid = mine.lng("id"); db.exec("update likes set is_super=1, note=?, note_status=?, created_at=?, expires_at=? where id=?", note, note == null ? null : "pending", now, until, lid); }
+            else lid = db.insert("insert into likes(from_id,to_id,is_super,note,note_status,status,created_at,expires_at,blur_token) values(?,?,?,?,?,'active',?,?,?)", me.id(), to, isSuper, note, note == null ? null : "pending", now, until, Crypto.hex(16));
+            if (note != null) db.insert("insert into reviews(user_id,kind,like_id,payload,checks,status,reasons,created_at) values(?,'note',?,?,'{}','pending','[]',?)", me.id(), lid, Json.str(Json.map("note", note)), now);
             db.exec("update recs set state=?, acted_at=? where user_id=? and target_id=? and state in ('pending','skipped')", isSuper ? "super" : "liked", now, me.id(), to);
             events.log(isSuper ? "super_like" : "like", me.id(), me.gender());
             boolean back = db.exists("select 1 from likes where from_id=? and to_id=? and status='active' and expires_at>?", to, me.id(), now);
@@ -60,7 +75,7 @@ public class LikeService {
     }
 
     /** 建立配对和会话，通知双方。须在事务里调用。 */
-    private long pair(long x, long y) {
+    public long pair(long x, long y) {
         LocalDateTime now = clock.now();
         long a = Math.min(x, y), b = Math.max(x, y);
         db.exec("update likes set status='matched' where status='active' and ((from_id=? and to_id=?) or (from_id=? and to_id=?))", a, b, b, a);

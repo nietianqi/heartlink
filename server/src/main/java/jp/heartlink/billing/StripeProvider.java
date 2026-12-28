@@ -42,8 +42,8 @@ public class StripeProvider implements PaymentProvider {
         catch (StripeException e) { throw new ApiException(502, "payment_provider", "支付服务暂时不可用，请稍后再试"); }
     }
     private static RequestOptions key(String k) { return RequestOptions.builder().setIdempotencyKey(k).build(); }
-    private static Map<String, Object> price(String product, int price) {
-        return Map.of("currency", "jpy", "product", product, "unit_amount", price, "recurring", Map.of("interval", "month"));
+    private static Map<String, Object> price(String product, int price, int months) {
+        return Map.of("currency", "jpy", "product", product, "unit_amount", price, "recurring", Map.of("interval", "month", "interval_count", months));
     }
 
     @Override public String name() { return "stripe"; }
@@ -66,10 +66,10 @@ public class StripeProvider implements PaymentProvider {
         });
     }
 
-    @Override public Result subscribe(Card card, String plan, int price, String orderNo) {
+    @Override public Result subscribe(Card card, String plan, int months, int price, String orderNo) {
         try {
             Subscription s = Subscription.create(Map.of("customer", card.customerId(), "default_payment_method", card.methodId(),
-                "items", List.of(Map.of("price_data", price(cfg.stripeProduct(), price))), "payment_behavior", "allow_incomplete",
+                "items", List.of(Map.of("price_data", price(cfg.stripeProduct(), price, months))), "payment_behavior", "allow_incomplete",
                 "metadata", Map.of("order", orderNo, "plan", plan), "expand", List.of("latest_invoice.payments", "latest_invoice.confirmation_secret")), key(orderNo));
             Result r = first(s);
             if (r.status().equals("failed")) s.cancel();
@@ -150,8 +150,10 @@ public class StripeProvider implements PaymentProvider {
     static Map<String, Object> changes(Target t, Subscription s, long now) {
         Map<String, Object> p = new LinkedHashMap<>();
         SubscriptionItem it = s.getItems().getData().getFirst();
-        if (it.getPrice().getUnitAmount() != t.price()) {
-            p.put("items", List.of(Map.of("id", it.getId(), "price_data", price(it.getPrice().getProduct(), t.price()))));
+        long every = it.getPrice().getRecurring() == null || it.getPrice().getRecurring().getIntervalCount() == null ? 1 : it.getPrice().getRecurring().getIntervalCount();
+        boolean term = every != t.months();
+        if (it.getPrice().getUnitAmount() != t.price() || term) {
+            p.put("items", List.of(Map.of("id", it.getId(), "price_data", price(it.getPrice().getProduct(), t.price(), t.months()))));
             p.put("metadata", Map.of("plan", t.plan()));
         }
         if (Boolean.TRUE.equals(s.getCancelAtPeriodEnd()) == t.renew()) p.put("cancel_at_period_end", !t.renew());
@@ -161,8 +163,9 @@ public class StripeProvider implements PaymentProvider {
         if (t.paused()) { if (!held) p.put("pause_collection", Map.of("behavior", "void")); }
         else {
             if (held) p.put("pause_collection", "");
-            // 红娘服务暂停过：下次扣款日比 Stripe 记录的晚，顺延到新的日期
-            if (end > now && (held || it.getCurrentPeriodEnd() < end - 86_400)) p.put("trial_end", end);
+            // 红娘服务暂停过：下次扣款日比 Stripe 记录的晚，顺延到新的日期。
+            // 改了几个月付一次：不指定日期的话 Stripe 会从今天重新计算并马上扣款，所以固定在当期结束的那天
+            if (end > now && (held || term || it.getCurrentPeriodEnd() < end - 86_400)) p.put("trial_end", end);
         }
         if (!p.isEmpty()) p.put("proration_behavior", "none");
         return p;

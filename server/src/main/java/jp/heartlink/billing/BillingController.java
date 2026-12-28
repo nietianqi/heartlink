@@ -18,20 +18,23 @@ public class BillingController {
     public BillingController(Billing billing, PaymentProvider pay, Db db, Plans plans, AppProps props) { this.billing = billing; this.pay = pay; this.db = db; this.plans = plans; this.props = props; }
 
     private static Map<String, Object> card(PaymentProvider.Card c) { return c == null ? null : Json.map("brand", c.brand(), "last4", c.last4()); }
-    private static Long contract(Body b) { return b.has("contractId") ? b.id("contractId") : null; }
+    private static Billing.Want want(Body b) {
+        return new Billing.Want(b.oneOf("item", "VIP", "SVIP", "SUPER", "MM", "SINGLE", "EVENT", "MARRY"), b.has("months") ? b.num("months", "月数", 1, 6, true) : 1, b.has("qty") ? b.num("qty", "数量", 1, 100, true) : 1,
+            b.has("contractId") ? (Long) b.id("contractId") : b.has("ref") ? (Long) b.id("ref") : null);
+    }
 
     /** 会员管理：当前套餐、下次扣款日、订单。 */
     @GetMapping("/membership")
     public Object membership(Member me) {
-        Row s = db.one("select id,plan,status,price,period_start,period_end,auto_renew,next_plan,grace_until from subscriptions where user_id=? and plan in ('VIP','SVIP') and status in ('active','grace') order by id desc limit 1", me.id());
-        return Json.map("sub", s, "plan", plans.summary(me.id()), "card", card(billing.card(me.id())),
+        Row s = db.one("select id,plan,status,price,months,period_start,period_end,auto_renew,next_plan,next_months,left_at,grace_until from subscriptions where user_id=? and plan in ('VIP','SVIP') and status in ('active','grace') order by id desc limit 1", me.id());
+        return Json.map("sub", s, "plan", plans.summary(me.id()), "card", card(billing.card(me.id())), "leave", billing.leaving(me.id()),
             "orders", db.list("select id,no,item,amount,status,paid_at,created_at,method_label,failure,refunded_amount from orders where user_id=? and status<>'pending' order by id desc limit 50", me.id()));
     }
 
     @PostMapping("/checkout/preview")
     public Object preview(Member me, @RequestBody Body b) {
         me.needBrowse();
-        Billing.Quote q = billing.quote(me.id(), b.oneOf("item", "VIP", "SVIP", "SUPER", "MM"), b.has("qty") ? b.num("qty", "数量", 1, 100, true) : 1, contract(b));
+        Billing.Quote q = billing.quote(me.id(), want(b));
         return Json.map("kind", q.kind(), "title", q.item(), "amount", q.amount(), "terms", q.terms(), "card", card(billing.card(me.id())));
     }
 
@@ -39,7 +42,7 @@ public class BillingController {
     public Object pay(Member me, @RequestBody Body b) {
         me.needBrowse();
         ApiException.check(b.flag("agree"), "请先确认并同意《会员服务条款》");
-        return billing.checkout(me.r, b.oneOf("item", "VIP", "SVIP", "SUPER", "MM"), b.has("qty") ? b.num("qty", "数量", 1, 100, true) : 1, contract(b), b.num("amount", "金额", 0, 10_000_000, true), b.text("requestKey", "请求编号", 64, true));
+        return billing.checkout(me.r, want(b), b.num("amount", "金额", 0, 10_000_000, true), b.text("requestKey", "请求编号", 64, true));
     }
 
     @PostMapping("/checkout/confirm") public Object confirm(Member me, @RequestBody Body b) { return billing.confirm(me.id(), b.id("orderId")); }
@@ -57,6 +60,10 @@ public class BillingController {
     @PostMapping("/membership/cancel") public Object cancel(Member me) { billing.cancel(me.id()); return membership(me); }
     @PostMapping("/membership/resume") public Object resume(Member me) { billing.resume(me.id()); return membership(me); }
     @PostMapping("/membership/downgrade") public Object downgrade(Member me, @RequestBody Body b) { billing.downgrade(me.id(), b.oneOf("to", "VIP", "SVIP")); return membership(me); }
+
+    @PostMapping("/membership/months") public Object months(Member me, @RequestBody Body b) { billing.changeMonths(me.id(), b.num("months", "月数", 1, 6, true)); return membership(me); }
+    /** 找到对象，提前结束 3 个月、6 个月会员。refund 是会员在确认画面看到的退款金额。 */
+    @PostMapping("/membership/leave") public Object leave(Member me, @RequestBody Body b) { billing.leave(me.id(), b.num("refund", "退款金额", 1, 10_000_000, true)); return membership(me); }
 
     @GetMapping("/orders/{id}/receipt")
     public Object receipt(Member me, @PathVariable long id) {

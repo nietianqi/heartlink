@@ -156,7 +156,7 @@ class SiteTest extends TestBase {
     @Test void 前端的每个路由服务器都认识() throws Exception {
         List<String> miss = new ArrayList<>();
         for (String p : all("<Route path=\"(/.*?)\"", Files.readString(Path.of("../web/src/main.tsx")))) {
-            String u = p.replace("/login/:channel", "/login/sms").replace("/contact/:channel", "/contact/sms").replace(":item", "VIP").replace(":id", "1");
+            String u = p.replace("/login/:channel", "/login/sms").replace("/contact/:channel", "/contact/sms").replace(":code", "ABC234").replace(":item", "VIP").replace(":id", "1");
             if (!site.isApp(u)) miss.add(p);
         }
         assertEquals(List.of(), miss, "main.tsx 新增页面后，要加到 Site.APP，否则刷新会显示 404");

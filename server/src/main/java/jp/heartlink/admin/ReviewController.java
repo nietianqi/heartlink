@@ -40,7 +40,7 @@ public class ReviewController {
     public Object queue(@RequestParam(defaultValue = "photo") String kind) {
         LocalDateTime now = clock.now(), late = now.minusHours(kind.equals("cert") ? 72 : cfg.i("review.photoHours")); // 证明是选填的，告诉会员 3 天内审完
         Map<String, Object> stats = Json.map("photo", db.num("select count(*) from reviews where status='pending' and kind='photo'"), "profile", db.num("select count(*) from reviews where status='pending' and kind='profile'"),
-            "age", db.num("select count(*) from age_checks where status='reviewing'"), "cert", db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open'"), "late", kind.equals("cert") ? db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open' and c.created_at<?", late) : db.num("select count(*) from reviews where status='pending' and created_at<?", late) + db.num("select count(*) from age_checks where status='reviewing' and created_at<?", late));
+            "age", db.num("select count(*) from age_checks where status='reviewing'"), "cert", db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open'"), "note", db.num("select count(*) from reviews where status='pending' and kind='note'"), "late", kind.equals("cert") ? db.num("select count(*) from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open' and c.created_at<?", late) : db.num("select count(*) from reviews where status='pending' and created_at<?", late) + db.num("select count(*) from age_checks where status='reviewing' and created_at<?", late));
         String order = cfg.b("review.femaleFirst") ? " order by (u.gender='f') desc, r.created_at, r.id limit 200" : " order by r.created_at, r.id limit 200";
         List<Row> l = kind.equals("age")
             ? db.list("select r.id,r.created_at,r.doc_type,r.attempt,r.needs_supervisor," + USER + " from age_checks r join users u on u.id=r.user_id where r.status='reviewing'" + order)
@@ -56,6 +56,7 @@ public class ReviewController {
         return Json.map("id", id, "kind", r.str("kind"), "status", r.str("status"), "photoId", r.get("photoId"), "payload", r.get("payload"), "checks", r.get("checks"), "at", r.time("createdAt"), "user", user(r), "reasons", cfg.strings("rejects." + r.str("kind")),
             "before", Json.map("nickname", r.get("nickname"), "occupation", r.get("occupation"), "bio", r.get("bio"), "idealNote", r.get("idealNote"), "hometown", r.get("hometown")),
             "photos", db.list("select id,status from photos where user_id=? order by pos,id", r.lng("userId")),
+            "to", r.has("likeId") ? db.one("select u.member_no no, l.status, l.created_at at from likes l join users u on u.id=l.to_id where l.id=?", r.lng("likeId")) : null,
             "history", db.list("select kind,status,reasons,note,decided_at from reviews where user_id=? and status in ('approved','rejected','rejected_restrict') order by id desc limit 10", r.lng("userId")));
     }
 
@@ -82,9 +83,17 @@ public class ReviewController {
             if (r == null) throw ApiException.notFound();
             if (!r.str("status").equals("pending")) throw ApiException.conflict("这张审核单已经处理过了");
             long uid = r.lng("userId");
-            boolean photo = r.str("kind").equals("photo"), ok = action.equals("approve");
+            boolean photo = r.str("kind").equals("photo"), ok = action.equals("approve"), words = r.str("kind").equals("note");
             db.exec("update reviews set status=?,reasons=?,note=?,decided_at=?,decided_by=? where id=?", ok ? "approved" : action.equals("reject") ? "rejected" : "rejected_restrict", Json.str(reasons), note, now, s.id(), id);
             String why = String.join("、", reasons.stream().filter(x -> !x.equals("other")).toList()) + (note == null ? "" : (reasons.size() > 1 || !reasons.contains("other") ? "；" : "") + note);
+            if (words) { // 超级喜欢附的一句话：通过后对方才能看到，没通过不影响这次超级喜欢
+                db.exec("update likes set note_status=? where id=?", ok ? "approved" : "rejected", r.lng("likeId"));
+                Row k = db.one("select l.to_id,p.nickname from likes l join profiles p on p.user_id=l.from_id where l.id=? and l.status='active' and l.expires_at>?", r.lng("likeId"), now);
+                if (!ok) notifier.send(uid, "note_reject", "/likes?tab=sent", "reason", why);
+                else if (k != null) notifier.send(k.lng("toId"), "super_note", "/likes");
+                if (action.equals("reject_restrict")) safety.systemRestrict(uid, "附言审核发现严重违规：" + why);
+                return;
+            }
             if (photo) {
                 db.exec("update photos set status=?,reasons=?,note=? where id=?", ok ? "approved" : "rejected", Json.str(reasons), note, r.lng("photoId"));
                 if (ok) events.log("photo_approved", uid, null);

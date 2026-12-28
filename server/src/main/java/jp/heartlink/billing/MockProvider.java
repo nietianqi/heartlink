@@ -32,7 +32,7 @@ public class MockProvider implements PaymentProvider {
         if (m.endsWith("0002") || renewal && m.endsWith("0341")) return Result.failed("发卡行拒绝了这笔付款，请换一张卡或联系发卡行");
         return Result.paid("mock_pi_" + Crypto.hex(10), sub);
     }
-    @Override public Result subscribe(Card card, String plan, int price, String orderNo) { return charge(card, false, "mock_sub_" + Crypto.hex(8)); }
+    @Override public Result subscribe(Card card, String plan, int months, int price, String orderNo) { return charge(card, false, "mock_sub_" + Crypto.hex(8)); }
     @Override public Result payOnce(Card card, int amount, String title, String orderNo) { return charge(card, title.startsWith("renew"), null); }
     @Override public Result check(String paymentId, String subscriptionId) { return paymentId == null ? Result.failed("没有找到付款记录") : Result.paid(paymentId, subscriptionId); }
     @Override public Result find(Card card, boolean subscription, String orderNo) { return NONE; }

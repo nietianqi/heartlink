@@ -13,6 +13,8 @@ public class Notifier {
     /** 站内/推送/邮件；group 对应会员的通知开关；night=true 的安全类通知夜间也推送。 */
     public record Tpl(String title, String body, boolean inApp, boolean push, boolean email, String group, boolean night) {}
 
+    /** 全部通知的标题和正文，检查日文时用。 */
+    public static List<String> templates() { return TPL.values().stream().flatMap(t -> java.util.stream.Stream.of(t.title(), t.body())).distinct().toList(); }
     private static Tpl t(String title, String body, String channels, String group) {
         return new Tpl(title, body, channels.contains("i"), channels.contains("p"), channels.contains("e"), group, group.equals("safety"));
     }
@@ -42,6 +44,22 @@ public class Notifier {
         TPL.put("mm_consult", t("红娘咨询已确认", "{staff}已确认你的预约：{time}。{info}", "ipe", "mm"));
         TPL.put("mm_offer", t("红娘服务合同", "红娘已发来概要书面和合同书面，请查看并确认。", "ipe", "mm"));
         TPL.put("mm_contract_end", t("红娘服务合同", "{text}", "ie", "mm"));
+        TPL.put("single_ask", t("有人想认识你", "{staff}受一位会员委托，想介绍你们认识。你不用付费，请在 {days} 天内回复。", "ipe", "mm"));
+        TPL.put("single_refused", t("这次牵线没有开始", "红娘看过双方条件后，没有去问对方：{why}。没有收费。", "ip", "mm"));
+        TPL.put("single_declined", t("这次牵线没有成功", "对方这次没有同意见面，没有收费。可以再看看其他人。", "ip", "mm"));
+        TPL.put("single_agreed", t("对方同意见面了", "对方愿意和你见面。请在 {days} 天内付款，付款后红娘开始安排。", "ipe", "mm"));
+        TPL.put("single_start", t("红娘开始安排见面", "双方都愿意见面，红娘会和你确认时间和地点。", "ip", "mm"));
+        TPL.put("single_canceled", t("牵线已取消", "{text}", "ipe", "mm"));
+        TPL.put("marry_check", t("请确认成婚记录", "红娘记录了你的喜讯，请在“红娘”页核对并确认。", "ipe", "mm"));
+        TPL.put("marry_due", t("成婚费付款提醒", "成婚费 {amount} 日元的付款期限是 {date}，请在“红娘”页付款。", "ipe", "mm"));
+        TPL.put("meetup_joined", t("活动报名成功", "{title}：{time}，{place}。", "ipe", "account"));
+        TPL.put("meetup_soon", t("明天有活动", "{title}：明天 {time}，{place}。请带上能确认本人的证件。", "ip", "account"));
+        TPL.put("meetup_canceled", t("活动取消", "{title}（{time}）已取消：{why}。{refund}", "ipe", "account"));
+        TPL.put("meetup_pick", t("活动里有想再联系的人吗", "{title}结束了。在 {time} 前选出想继续认识的人，双方都选了就能聊天。", "ip", "account"));
+        TPL.put("super_note", t("有人给你留了一句话", "有人对你超级喜欢，还附了一句话。", "ip", "match"));
+        TPL.put("note_reject", t("附的话没有通过审核", "你附的话没有通过：{reason}。这次超级喜欢仍然有效，只是不显示这句话。", "ip", "account"));
+        TPL.put("vip_gift", t("你得到了 VIP", "你得到了 {days} 天 VIP（{why}）。{when}", "ip", "account"));
+        TPL.put("sub_expiring", t("会员快到期了", "你的 {plan} 将于 {date}到期，不会自动续费。想继续使用可以重新购买。", "ip", "account"));
         TPL.put("report_result", t("举报处理结果", "{text}", "i", "account"));
         TPL.put("peer_banned", t("安全提醒", "与你聊过天的一位会员（{name}）已因违反社区准则被停用。如果对方向你借过钱或介绍过投资，请不要再联系，并可以联系客服。", "ip", "safety"));
         TPL.put("sanction", t("社区准则处理通知", "{text}", "ipe", "safety"));

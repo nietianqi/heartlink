@@ -7,6 +7,7 @@ import { start } from './server.mjs';
 const phone = (n) => '0900000' + String(n).padStart(4, '0'); // 演示会员 1–8 男，9–17 女
 const same = (a, b, what) => { if (a !== b) throw new Error(`${what}：应为 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`); };
 
+// 各个流程同时运行：员工账号第一次登录要绑定两步验证，所以每个流程用不同的员工账号
 const flows = {
   '公开页面到注册': async ({ web, admin, srv }) => {
     const p = await web();
@@ -26,7 +27,7 @@ const flows = {
     await p.until(`location.pathname==='/onboarding'`);
     same(srv.sql(`select props->>'$.from' from events where name='otp_verified' and props->>'$.from'<>'null'`), '/articles/romance-scam', '注册来源');
     const a = await admin();
-    await a.staff('ops');
+    await a.staff('finance');
     await a.goto('/metrics');
     await a.see('官网页面');
     await a.see('识别交友诈骗');
@@ -99,7 +100,7 @@ const flows = {
     await p.see('認証コードは');
     await p.fill('.code input', (await p.text()).match(/認証コードは\D*(\d{6})/)[1]);
     await p.see('今日のおすすめ');
-    for (const u of ['/settings', '/filters', '/certs', '/values', '/mm', '/plans', '/support', '/safety', '/install']) { // 没有会员自己写的内容的页面，不应该出现简体字
+    for (const u of ['/settings', '/filters', '/certs', '/values', '/mm', '/plans', '/membership', '/invite', '/support', '/safety', '/install']) { // 没有会员自己写的内容的页面，不应该出现简体字
       await p.goto(u);
       await p.until(`!document.querySelector('.spin,.load')&&document.body.innerText.length>30`);
       await sleep(250);
@@ -240,6 +241,100 @@ const flows = {
     await p.click('确认并付款');
     await p.see('付款成功', 8000).catch(() => p.see('红娘服务'));
     same(srv.sql(`select status from mm_contracts where id=${id}`), 'serving', '补交后的合同状态');
+  },
+
+  '请红娘牵线：对方同意后才付款': async ({ web, admin, srv }) => {
+    const [a, b, m] = await Promise.all([web(), web(), admin()]);
+    await Promise.all([a.login(phone(13)), m.staff('admin')]);
+    const to = await a.ev(`fetch('/api/recs').then((r)=>r.json()).then((d)=>JSON.stringify(d).match(/"id":(\\d+)/g).map((x)=>+x.slice(5)).find((x)=>[4,5,6,7,8].includes(x)))`); // 1–8 是演示会员里的男性，编号和手机号尾数一样
+    await a.goto('/u/' + to);
+    await a.click('请红娘牵线');
+    await a.fill('#sm', '我们都喜欢徒步，想认识一下');
+    await a.click('请红娘去问');
+    await a.see('红娘看双方条件');
+    await m.goto('/singles');
+    await m.see('我们都喜欢徒步');
+    await m.click('去问对方');
+    await m.fill('#ask', '她喜欢徒步，也打算长期留在日本，觉得你们可以见一面。');
+    await m.click('发给对方');
+    await m.gone('对方会看到你写的介绍');
+    srv.sql('delete from otps where used_at is not null'); // 同一个手机号刚在别的流程里登录过，不等 60 秒
+    await b.login(phone(to));
+    const id = srv.sql('select max(id) from mm_singles where from_id=13');
+    await b.goto('/mm/single/' + id);
+    await b.see('觉得你们可以见一面');
+    await b.see('你不用付费');
+    await b.click('愿意见面');
+    for (let i = 0; i < 50 && srv.sql(`select status from mm_singles where id=${id}`) !== 'agreed'; i++) await sleep(100);
+    await a.goto('/mm/single/' + id);
+    await a.click('付款 5,500 日元');
+    await a.click('添加');
+    await a.click('4242');
+    await a.see('确认订单');
+    await a.click('我已确认以上内容');
+    await a.click('确认并付款');
+    await a.see('红娘开始安排见面');
+    same(srv.sql(`select status from mm_singles where id=${id}`), 'arranging', '付款后的状态');
+  },
+
+  '办一场线下活动：报名、签到、互选': async ({ web, admin, srv }) => {
+    const [m, a, b] = await Promise.all([admin(), web(), web()]), at = (h) => new Date(Date.now() + (h + 9) * 36e5).toISOString().slice(0, 16);
+    await m.staff('ops');
+    await m.goto('/config?tab=service');
+    await m.ev(`[...document.querySelectorAll('.card')].find((c)=>c.querySelector('h2,h3')?.innerText.trim()==='线下活动').querySelector('[role=switch],input[type=checkbox]').click()`); // 开始时是关着的
+    await m.click('保存');
+    await m.click('确认保存');
+    await m.gone('确认保存');
+    await m.goto('/meetups');
+    await m.click('新建活动');
+    for (const [k, v] of Object.entries({ mtitle: '上野公园散步', mb: '先散步，再喝茶。', mstartAt: at(2), mendAt: at(4), mcloseAt: at(1), marea: '上野站附近', mplace: '上野公园南口', mprice: '0' })) await m.fill('#' + k, v);
+    await m.click('存为草稿');
+    await m.click('发布');
+    await m.see('报名中');
+    const id = srv.sql('select max(id) from meetups');
+    srv.sql('delete from otps where used_at is not null');
+    await Promise.all([a.login(phone(6)), b.login(phone(14))]);
+    for (const p of [a, b]) {
+      await p.goto('/events/' + id);
+      same((await p.text()).includes('上野公园南口'), false, '没报名就看到了详细地点');
+      await p.click('报名');
+      await p.see('你的号码');
+      await p.see('上野公园南口');
+    }
+    await m.goto('/meetups/' + id);
+    await m.see('报名名单 2');
+    await m.ev(`(async()=>{for(const e of document.querySelectorAll('tbody [role=switch],tbody input[type=checkbox]')){e.click();await new Promise((r)=>setTimeout(r,400))}})()`);
+    for (let i = 0; i < 50 && srv.sql(`select count(*) from meetup_signups where meetup_id=${id} and checked_in_at is not null`) !== '2'; i++) await sleep(100);
+    srv.sql(`update meetups set start_at=now(3)-interval 2 hour, end_at=now(3)-interval 5 minute, close_at=now(3)-interval 3 hour where id=${id}`); // 活动结束了
+    await a.goto(`/events/${id}/people`);
+    await a.click('想继续认识');
+    await a.see('已选 1/');
+    await b.goto(`/events/${id}/people`);
+    await b.click('想继续认识');
+    await b.until(`location.pathname.startsWith('/chat/')`);
+  },
+
+  '用朋友的邀请链接注册': async ({ web, srv }) => {
+    const [a, p] = await Promise.all([web(), web()]);
+    await a.login(phone(15));
+    await a.goto('/invite');
+    const code = await a.ev(`fetch('/api/invite').then((r)=>r.json()).then((d)=>d.code)`);
+    await a.see(code);
+    await p.goto('/invite/' + code);
+    await p.see('朋友邀请你');
+    await p.see(code);
+    await p.click('用手机号注册');
+    await p.otp('08087654321');
+    for (const t of ['我已年满 18 岁', '我目前单身', '我居住在日本']) await p.click(t);
+    await p.click('确认并继续');
+    await p.see('邀请码有效');
+    await p.click('男');
+    await p.fill('#bd', '1992-05-06');
+    await p.fill('select[aria-label=区市]', '江东区');
+    await p.click('下一步');
+    await p.click('确认');
+    await p.until(`location.pathname==='/onboarding'`);
+    same(srv.sql('select count(*) from users where invited_by=15'), '1', '记下了邀请人');
   },
 
   '审核照片必须选原因': async ({ admin, srv }) => {

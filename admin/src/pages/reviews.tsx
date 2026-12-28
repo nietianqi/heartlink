@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, img } from '../api';
-import { ago, Ask, Card, Chips, dict, ymd, KV, label, md, Nothing, Page, PSTAT, St, Tag, useAct, useEvery, useLoad, useQ, who, Zoom, Err, Loading, useA } from '../kit';
+import { ago, Ask, Card, Chips, dict, ymd, KV, label, md, mdhm, Nothing, Page, PSTAT, St, Stat, Tag, useAct, useEvery, useLoad, useQ, who, Zoom, Err, Loading, useA } from '../kit';
 
 const FIELD: [string, string][] = [['nickname', '昵称'], ['occupation', '职业'], ['bio', '自我介绍'], ['idealNote', '理想对象的补充'], ['hometown', '家乡']];
 const CHECK: Record<string, string> = { face: '人脸', duplicate: '重复照片', qr: '二维码', metadata: '拍摄地点等信息', sensitive: '联系方式与敏感词' };
@@ -12,6 +12,8 @@ export function Reviews() {
   const [d, reload, err] = useLoad(() => api.get('/reviews?kind=' + kind), [kind]);
   const [cur, setCur] = useState<number | null>(null), items: any[] = d?.items ?? [], idx = items.findIndex((x) => x.id === cur);
   useEvery(60, reload);
+  // 从菜单进来、还没有选类型时，先打开有待审内容的那一类
+  useEffect(() => { if (d && !q('kind') && !items.length) { const k = ['photo', 'profile', 'note', 'cert', 'age'].find((x) => d.stats[x] > 0); if (k) setQ({ kind: k }); } }, [d]); // eslint-disable-line
   useEffect(() => { if (d && idx < 0) setCur(items[0]?.id ?? null); }, [d]); // eslint-disable-line
   const move = useCallback((n: number) => { const x = items[Math.min(items.length - 1, Math.max(0, idx + n))]; if (x) { setCur(x.id); document.getElementById('q' + x.id)?.scrollIntoView({ block: 'nearest' }); } }, [items, idx]);
   useEffect(() => {
@@ -25,14 +27,14 @@ export function Reviews() {
   return (
     <Page t={age ? '证件审核' : cert ? '证明审核' : '资料审核'} sub={<>快捷键 <span className="key">A</span> 通过 <span className="key">R</span> 驳回 <span className="key">J</span> 下一张 <span className="key">K</span> 上一张</>}>
       <div className="qs">
-        {([['photo', '待审照片'], ['profile', '待审资料'], ['age', '待审证件'], ['cert', '待审证明']] as const).map(([k, l]) => <button key={k} className={'q' + (k === kind ? ' on' : '')} onClick={() => setQ({ kind: k })}><div className="l">{l}</div><div className="v">{s[k] ?? '–'}</div></button>)}
-        <div className={'q' + (s.late ? ' red' : '')}><div className="l">已超过处理时限</div><div className="v">{s.late ?? '–'}</div></div>
+        {([['photo', '待审照片'], ['profile', '待审资料'], ['note', '待审附言'], ['cert', '待审证明'], ['age', '待审证件']] as const).map(([k, l]) => <Stat key={k} l={l} v={s[k] ?? '–'} on={k === kind} go={() => setQ({ kind: k })} />)}
+        <Stat l="已超过处理时限" v={s.late ?? '–'} red={!!s.late} />
       </div>
       {!d ? <Loading /> : (
         <div className="cols">
           <div className="card p0 queue"><div className="qh">待审队列 · 按提交时间</div>
             {items.length === 0 && <Nothing>全部审完了</Nothing>}
-            {items.map((x) => <button key={x.id} id={'q' + x.id} className={'it' + (x.id === cur ? ' on' : '')} onClick={() => setCur(x.id)}><div><b>{x.user.no}</b><span className={x.late ? 'badt' : 'mu'}>{ago(x.at)}</span></div><span className="mu">{age ? label('docType', x.docType) + (x.attempt > 1 ? ` · 第 ${x.attempt} 次` : '') : cert ? label('certKind', x.certKind) : kind === 'photo' ? '照片' : '文字资料'} · {who(x.user)}</span>{x.supervisor && <Tag c="a">须主管处理</Tag>}</button>)}
+            {items.map((x) => <button key={x.id} id={'q' + x.id} className={'it' + (x.id === cur ? ' on' : '')} onClick={() => setCur(x.id)}><div><b>{x.user.no}</b><span className={x.late ? 'badt' : 'mu'}>{ago(x.at)}</span></div><span className="mu">{age ? label('docType', x.docType) + (x.attempt > 1 ? ` · 第 ${x.attempt} 次` : '') : cert ? label('certKind', x.certKind) : kind === 'photo' ? '照片' : kind === 'note' ? '附言' : '文字资料'} · {who(x.user)}</span>{x.supervisor && <Tag c="a">须主管处理</Tag>}</button>)}
           </div>
           <div style={{ flex: 1 }}>{cur == null ? <Card><Nothing>没有待审内容</Nothing></Card> : age ? <AgeCheck key={cur} id={cur} done={done} /> : cert ? <Cert key={cur} id={cur} done={done} /> : <Review key={cur} id={cur} done={done} />}</div>
         </div>
@@ -62,22 +64,23 @@ function Review({ id, done }: { id: number; done: () => Promise<void> }) {
   }, [ready]);
   if (e) return <Card><Err e={e} /></Card>;
   if (!d) return <Card><Loading /></Card>;
-  const photo = d.kind === 'photo', no = d.photos.findIndex((p: any) => p.id === d.photoId) + 1;
+  const photo = d.kind === 'photo', words = d.kind === 'note', no = d.photos.findIndex((p: any) => p.id === d.photoId) + 1;
   return (
     <Card>
       <div className="cols" style={{ gap: 20 }}>
         {photo && <div style={{ width: 320, flex: 'none' }}><Zoom src={img('/photos/' + d.photoId)} alt="待审照片" style={{ width: '100%', height: 400 }} /><div className="strip">{d.photos.map((p: any) => <Zoom key={p.id} src={img('/photos/' + p.id)} alt={'照片 ' + (PSTAT[p.status]?.[0] ?? '')} cls={p.id === d.photoId ? 'on' : ''} />)}</div></div>}
         <div style={{ flex: 1 }}>
-          <Top u={d.user} t={photo ? `照片（第 ${no} 张）` : '文字资料'} at={d.at} />
-          {!photo && <>{FIELD.filter(([k]) => d.payload[k] || d.before[k]).map(([k, l]) => { const a = d.before[k], n = d.payload[k]; return <div className="diff" key={k} style={a !== n && a ? { borderColor: '#E3C27A' } : undefined}><small>{l}{a && a !== n ? '（有修改）' : ''}</small>{a && a !== n && <del>{a}<br /></del>}{n ?? <span className="mu">已清空</span>}</div>; })}
+          <Top u={d.user} t={photo ? `照片（第 ${no} 张）` : words ? '超级喜欢的附言' : '文字资料'} at={d.at} />
+          {words && <><div className="box" style={{ fontSize: 16, color: 'var(--ink)' }}><small>写给 {d.to ? <Link to={'/members?q=' + d.to.no}>{d.to.no}</Link> : '对方（已注销）'} 的一句话</small>{d.payload.note}</div>{d.to && <p className="mu" style={{ marginBottom: 12 }}>{mdhm(d.to.at)} 发出的超级喜欢，{{ active: '对方还没有回应', matched: '已经配对', declined: '对方已跳过', expired: '已过期', removed: '已经失效' }[d.to.status as string] ?? '已结束'}。通过后对方才能看到这句话；没有通过不影响这次超级喜欢。</p>}</>}
+          {!photo && !words && <>{FIELD.filter(([k]) => d.payload[k] || d.before[k]).map(([k, l]) => { const a = d.before[k], n = d.payload[k]; return <div className="diff" key={k} style={a !== n && a ? { borderColor: '#E3C27A' } : undefined}><small>{l}{a && a !== n ? '（有修改）' : ''}</small>{a && a !== n && <del>{a}<br /></del>}{n ?? <span className="mu">已清空</span>}</div>; })}
             <div className="strip" style={{ marginBottom: 12 }}>{d.photos.map((p: any) => <Zoom key={p.id} src={img('/photos/' + p.id)} alt="会员照片" />)}</div></>}
-          <h3 style={{ marginBottom: 4 }}>自动检测</h3>
-          {Object.entries(CHECK).filter(([k]) => d.checks[k]).map(([k, l]) => { const v = d.checks[k]; return <div className="kv" key={k}><b>{l}</b><span>{v === 'pass' ? (k === 'metadata' ? '已删除' : '没有发现问题') : v === 'manual' ? '没有自动检测，请人工确认是本人、看得清脸' : k === 'duplicate' ? <>与其他账号的照片相同{d.checks.duplicateOf && <>（<Link to={'/members?q=' + d.checks.duplicateOf}>{d.checks.duplicateOf}</Link>）</>}</> : '发现可疑内容，请仔细看'}</span><Tag c={v === 'pass' ? 'g' : 'a'}>{v === 'pass' ? '通过' : '人工看'}</Tag></div>; })}
+          {Object.keys(CHECK).some((k) => d.checks?.[k]) && <h3 style={{ marginBottom: 4 }}>自动检测</h3>}
+          {Object.entries(CHECK).filter(([k]) => d.checks?.[k]).map(([k, l]) => { const v = d.checks[k]; return <div className="kv" key={k}><b>{l}</b><span>{v === 'pass' ? (k === 'metadata' ? '已删除' : '没有发现问题') : v === 'manual' ? '没有自动检测，请人工确认是本人、看得清脸' : k === 'duplicate' ? <>与其他账号的照片相同{d.checks.duplicateOf && <>（<Link to={'/members?q=' + d.checks.duplicateOf}>{d.checks.duplicateOf}</Link>）</>}</> : '发现可疑内容，请仔细看'}</span><Tag c={v === 'pass' ? 'g' : 'a'}>{v === 'pass' ? '通过' : '人工看'}</Tag></div>; })}
           <h3 style={{ margin: '16px 0 8px' }}>驳回原因 <span className="mu" style={{ fontWeight: 400 }}>会显示给会员</span></h3>
           <div ref={box}><Chips items={[...d.reasons.map((x: string) => [x, x]), ['other', '其他']]} multi value={reasons} onChange={setR} /></div>
           {(reasons.length > 0) && <input className="inp" style={{ marginTop: 8 }} maxLength={300} value={note} onChange={(e) => setN(e.target.value)} placeholder={reasons.includes('other') ? '请写明原因（必填）' : '补充说明（选填，会显示给会员）'} aria-label="补充说明" />}
           <div className="acts l"><button className="btn pri" disabled={b} onClick={() => decide('approve')}>通过<span className="key">A</span></button><button className="btn dan" disabled={b} onClick={() => decide('reject')}>驳回<span className="key">R</span></button><button className="btn sec" style={{ color: 'var(--bad)' }} disabled={b} onClick={() => decide('reject_restrict')}>驳回并限制账号</button></div>
-          {d.history.length > 0 && <><h3 style={{ margin: '18px 0 4px' }}>以前的审核</h3>{d.history.map((h: any, i: number) => <div className="kv" key={i}><b>{md(h.decidedAt)}</b><span>{h.kind === 'photo' ? '照片' : '资料'} {h.reasons?.length ? '：' + h.reasons.map((r: string) => label('rejectReason', r)).join('、') : ''} {h.note}</span><St m={PSTAT} v={h.status} /></div>)}</>}
+          {d.history.length > 0 && <><h3 style={{ margin: '18px 0 4px' }}>以前的审核</h3>{d.history.map((h: any, i: number) => <div className="kv" key={i}><b>{md(h.decidedAt)}</b><span>{h.kind === 'photo' ? '照片' : h.kind === 'note' ? '附言' : '资料'} {h.reasons?.length ? '：' + h.reasons.map((r: string) => label('rejectReason', r)).join('、') : ''} {h.note}</span><St m={PSTAT} v={h.status} /></div>)}</>}
         </div>
       </div>
     </Card>

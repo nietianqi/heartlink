@@ -26,8 +26,19 @@ public class Cfg {
                 "FREE", Json.map("recs", 10, "select", 0, "likes", 20, "newchats", 5, "supers", 0, "weight", 1.0),
                 "VIP", Json.map("recs", 20, "select", 0, "likes", -1, "newchats", -1, "supers", 5, "weight", 1.2),
                 "SVIP", Json.map("recs", 20, "select", 5, "likes", -1, "newchats", -1, "supers", 10, "weight", 1.4)),
-            "prices", Json.map("VIP", 2980, "SVIP", 5980, "MM", 19800),
-            "super", Json.map("enabled", false, "price", 200, "validDays", 90, "dailyMax", 10),
+            "prices", Json.map("VIP", 2980, "VIP3", 7500, "VIP6", 12900, "SVIP", 5980, "SVIP3", 14900, "SVIP6", 26800, "MM", 19800),
+            // 3 个月、6 个月会员；leaveMonths：找到对象提前离开时，多久内只能退一次
+            "terms", Json.map("enabled", true, "remindDays", 7, "leaveMonths", 12),
+            "super", Json.map("enabled", false, "price", 200, "validDays", 90, "dailyMax", 10, "note", false),
+            // required：内测期没有邀请码不能注册；perMember：每位会员最多邀请几人
+            "invite", Json.map("enabled", true, "required", false, "rewardDays", 7, "perMember", 10),
+            // freeTotal：付费功能打开前，免费试做的总次数；openMax：每人同时进行的次数
+            "single", Json.map("enabled", true, "price", 5500, "replyDays", 3, "payDays", 3, "openMax", 3, "freeTotal", 30),
+            "trial", Json.map("enabled", false, "price", 12800, "quota", 1),
+            "target", Json.map("enabled", false, "price", 39800, "months", 3, "quota", 3, "successFee", 110000, "refundDays", 90, "payDays", 14, "reportDays", 14),
+            // cancelDays：活动几天前取消可以全额退款；pickHours：活动结束后多久内可以选想继续认识的人
+            "meetups", Json.map("enabled", false, "price", 3300, "cancelDays", 3, "pickHours", 48, "pickMax", 5),
+            "partners", Json.map("enabled", false),
             "openPrefs", List.of("东京都", "神奈川县", "埼玉县", "千叶县"),
             // minBase：认证会员达到这个人数后才开始限制比例，否则开业第二位会员就会被排队
             "ratio", Json.map("enabled", true, "max", 1.5, "minBase", 50),
@@ -38,7 +49,8 @@ public class Cfg {
                 "photo", List.of("不是本人或疑似网图", "看不清脸", "含其他人", "含联系方式或二维码", "裸露或不雅"),
                 "profile", List.of("不是本人的真实资料", "含联系方式", "含广告或推销内容", "用语不雅或有攻击性"),
                 "age", List.of("证件照片模糊、反光或没有拍全", "看不到出生日期", "证件已过期", "手持证件照看不清本人的脸", "证件类型不在可用范围内"),
-                "cert", List.of("照片模糊或没有拍全", "姓名或出生日期和证件不一致", "和资料里填写的内容不一致", "单身证明的开具日期超过 3 个月", "这种文件不能证明这一项")),
+                "cert", List.of("照片模糊或没有拍全", "姓名或出生日期和证件不一致", "和资料里填写的内容不一致", "单身证明的开具日期超过 3 个月", "这种文件不能证明这一项"),
+                "note", List.of("含联系方式", "含广告或推销内容", "用语不雅或有攻击性")),
             "risk", Json.map("hitLimit", 3, "reportLimit", 2, "rules", List.of(
                 rule("invest", "投资推销", "fraud", List.of("投资", "投資", "儲か", "副業", "理财", "炒股", "收益", "翻倍", "稳赚", "外汇", "期货", "带你赚", "返利"), List.of()),
                 rule("crypto", "虚拟货币", "fraud", List.of("虚拟货币", "数字货币", "加密货币", "比特币", "以太坊", "USDT", "币圈", "仮想通貨"), List.of()),
@@ -48,7 +60,8 @@ public class Cfg {
                 rule("contact", "站外联系方式", "contact", List.of("line交換", "ライン交換", "カカオ", "加我line", "加line", "line id", "lineid", "微信号", "加微信", "加我微信", "加v", "vx", "qq号", "whatsapp", "telegram"),
                     List.of("(微信|wechat|wx|line)[：: ]*[a-z0-9_-]{5,}", "0[789]0[- ]?\\d{4}[- ]?\\d{4}", "\\+81[- ]?\\d", "1[3-9]\\d{9}"))),
                 "meetWords", List.of("见面", "见个面", "约饭", "吃个饭", "喝咖啡", "喝杯咖啡", "周末有空", "出来玩", "在哪见", "会いましょう", "会いませんか", "お会いし", "ご飯行", "お茶しま")),
-            "mm", Json.map("quota", 3, "months", 3, "replyDays", 3, "carryOver", true),
+            // needSingle：签约前必须先通过单身证明；maxClients：一位红娘同时服务的客户上限
+            "mm", Json.map("quota", 3, "months", 3, "replyDays", 3, "carryOver", true, "needSingle", false, "maxClients", 24),
             "seller", Json.map("name", "", "representative", "", "address", "", "phone", "", "email", "", "invoiceNo", "", "datingNo", ""),
             "welcome", Json.map("points", List.of(
                 Json.map("title", "实名认证", "text", "发消息前须用证件完成年龄确认，资料人工审核"),

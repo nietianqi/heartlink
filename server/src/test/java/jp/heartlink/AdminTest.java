@@ -18,7 +18,8 @@ class AdminTest extends TestBase {
             {"/admin-api/dashboard", "reviewer,matchmaker,support,ops,finance,admin"}, {"/admin-api/reviews?kind=photo", "reviewer,admin"}, {"/admin-api/reports", "reviewer,admin"},
             {"/admin-api/members", "reviewer,support,ops,admin"}, {"/admin-api/support", "support,admin"}, {"/admin-api/mm/clients", "matchmaker,admin"}, {"/admin-api/mm/consults", "matchmaker,admin"}, {"/admin-api/mm/threads", "matchmaker,admin"},
             {"/admin-api/orders", "support,finance,ops,admin"}, {"/admin-api/orders/export?from=2026-12-01&to=2026-12-31", "finance,ops,admin"}, {"/admin-api/refunds", "support,finance,ops,admin"}, {"/admin-api/config", "ops,admin"},
-            {"/admin-api/staff", "admin"}, {"/admin-api/audit", "admin"}, {"/admin-api/metrics", "ops,finance,admin"}, {"/admin-api/metrics/export", "ops,finance,admin"}};
+            {"/admin-api/staff", "admin"}, {"/admin-api/audit", "admin"}, {"/admin-api/metrics", "ops,finance,admin"}, {"/admin-api/metrics/export", "ops,finance,admin"},
+            {"/admin-api/singles", "matchmaker,admin"}, {"/admin-api/mm/kinds", "matchmaker,admin"}, {"/admin-api/invites", "ops,admin"}, {"/admin-api/meetups", "ops,admin"}, {"/admin-api/partners", "ops,admin"}};
         for (Object[] r : rules) s.forEach((role, h) -> assertEquals(List.of(((String) r[1]).split(",")).contains(role) ? 200 : 403, h.get((String) r[0]).status(), role + " " + r[0]));
         assertEquals(401, new Http(ADMIN).get("/admin-api/dashboard").status());
         assertTrue(s.get("admin").get("/admin-api/audit?q=导出".replace("导出", "%E5%AF%BC%E5%87%BA")).ok().num("total") >= 1, "导出有日志");

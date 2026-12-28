@@ -13,7 +13,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** 红娘服务：咨询预约、合同、推荐、见面、回访、解约。 */
+/** 红娘服务：咨询预约、合同（基础套餐、体验、定向寻偶）、推荐、见面、回访、解约。 */
 @Component
 public class MmService {
     static final DateTimeFormatter MDHM = DateTimeFormatter.ofPattern("M 月 d 日 HH:mm");
@@ -80,17 +80,34 @@ public class MmService {
     }
 
     // ---------------------------------------------------------------- 合同
-    public long offer(long userId, long staffId, int months, int fee, int quota) {
+    /** 可以签的合同。months 为 null 时会员和红娘商量月数。 */
+    public record Kind(String kind, int months, int fee, int quota, int successFee) {}
+    public Kind kind(String k, Integer months) {
+        return switch (k) {
+            case "trial" -> { ApiException.check(cfg.b("trial.enabled"), "红娘体验还没有开放"); yield new Kind(k, 1, cfg.i("trial.price"), cfg.i("trial.quota"), 0); }
+            case "target" -> { ApiException.check(cfg.b("target.enabled"), "定向寻偶还没有开放"); yield new Kind(k, cfg.i("target.months"), cfg.i("target.price"), cfg.i("target.quota"), cfg.i("target.successFee")); }
+            default -> new Kind("base", months == null ? cfg.i("mm.months") : months, cfg.i("prices.MM"), cfg.i("mm.quota"), 0);
+        };
+    }
+
+    public long offer(long userId, long staffId, Kind k) {
+        int months = k.months, fee = k.fee, quota = k.quota;
+        boolean target = k.kind.equals("target");
         return db.tx(() -> {
             Row u = db.one("select * from users where id=? for update", userId);
             if (u == null || !u.has("verifiedAt") || !u.str("status").equals("open")) throw ApiException.conflict("只能与已完成年龄确认的会员签约");
             if (!db.exists("select 1 from mm_consults where user_id=? and status='done'", userId)) throw ApiException.conflict("请先完成免费咨询再发起签约");
             if (db.exists("select 1 from mm_contracts where user_id=? and status in ('offered','cooling','serving','paused')", userId)) throw ApiException.conflict("这位会员已有待签或生效中的合同");
+            if (cfg.b("mm.needSingle") && !Cards.single(u, clock.today())) throw ApiException.conflict("签约前须先通过单身证明，请会员在“资格证明”里提交");
+            if (k.kind.equals("trial") && db.exists("select 1 from mm_contracts where user_id=? and start_at is not null", userId)) throw ApiException.conflict("红娘体验只限第一次使用红娘服务的会员");
+            db.one("select id from staff where id=? for update", staffId);
+            long busy = db.num("select count(*) from mm_contracts where staff_id=? and status in ('offered','cooling','serving','paused')", staffId);
+            if (busy >= cfg.i("mm.maxClients")) throw ApiException.conflict("你已经有 " + busy + " 位客户，达到上限，请转给其他红娘");
             int total = months * fee;
-            long id = db.insert("insert into mm_contracts(no,user_id,staff_id,months,monthly_fee,total,quota,status,special,criteria,created_at) values(?,?,?,?,?,?,?,'offered',?,'{}',?)",
-                Crypto.hex(16), userId, staffId, months, fee, total, quota, months > 2 && total > 50_000, clock.now());
+            long id = db.insert("insert into mm_contracts(no,user_id,staff_id,kind,months,monthly_fee,total,success_fee,refund_days,pay_days,report_days,quota,status,special,criteria,created_at) values(?,?,?,?,?,?,?,?,?,?,?,?,'offered',?,'{}',?)",
+                Crypto.hex(16), userId, staffId, k.kind, months, fee, total, k.successFee, target ? cfg.i("target.refundDays") : 0, target ? cfg.i("target.payDays") : 0, target ? cfg.i("target.reportDays") : 0, quota, months > 2 && total > 50_000, clock.now());
             db.exec("update mm_contracts set no=? where id=?", "MM-%06d".formatted(id), id);
-            log(id, staffId, "发出签约邀请：" + months + " 个月，每月 " + Billing.yen(fee) + " 日元，合计 " + Billing.yen(total) + " 日元");
+            log(id, staffId, "发出签约邀请：" + Billing.mmName(db.one("select kind from mm_contracts where id=?", id)) + " " + months + " 个月，每月 " + Billing.yen(fee) + " 日元，合计 " + Billing.yen(total) + " 日元" + (k.successFee > 0 ? "，成婚费 " + Billing.yen(k.successFee) + " 日元" : ""));
             chat.staffThread(userId, "mm", staffId);
             notifier.send(userId, "mm_offer", "/mm/contract/" + id);
             return id;
@@ -152,20 +169,23 @@ public class MmService {
 
     /** 合同书面内容。经营者信息在后台配置，未填写时明确标出。 */
     public Map<String, Object> document(Row c) {
-        int total = c.i("total"), fee = c.i("monthlyFee"), m = c.i("months");
+        int total = c.i("total"), fee = c.i("monthlyFee"), m = c.i("months"), marry = c.i("successFee");
+        boolean target = c.str("kind").equals("target"), carry = m > 1 && cfg.b("mm.carryOver");
         Map<String, Object> s = cfg.map("seller");
         LocalDateTime from = c.has("startAt") ? c.time("startAt") : clock.now();
         List<Map<String, Object>> l = new ArrayList<>();
         add(l, "经营者", val(s, "name") + "，代表：" + val(s, "representative") + "，地址：" + val(s, "address") + "，电话：" + val(s, "phone"));
-        add(l, "服务内容", "一对一访谈；由红娘从已完成年龄确认的会员中推荐人选；协调见面时间和地点；见面后回访；服务期间含 VIP 会员权益。");
-        add(l, "推荐次数", "每月 " + c.i("quota") + " 次有效推荐。双方都同意见面计 1 次。" + (cfg.b("mm.carryOver") ? "当月没有用完的次数顺延到下个月。" : ""));
+        add(l, "服务内容", target ? "专人负责；一对一访谈；从已完成年龄确认的会员中推荐人选，也在站外寻找（只限本人同意加入，并完成年龄确认的人）；每 " + c.i("reportDays") + " 天沟通一次进展；协调见面时间和地点；见面后回访；服务期间含 VIP 会员权益。"
+            : "一对一访谈；由红娘从已完成年龄确认的会员中推荐人选；协调见面时间和地点；见面后回访；服务期间含 VIP 会员权益。");
+        add(l, "推荐次数", (m == 1 ? "共 " : "每月 ") + c.i("quota") + " 次有效推荐。双方都同意见面计 1 次。" + (carry ? "当月没有用完的次数顺延到下个月。" : ""));
         add(l, "服务期间", c.has("startAt") ? Billing_YMD(from) + " 至 " + Billing_YMD(c.time("endAt")) : "付款之日起 " + m + " 个月");
-        add(l, "费用", "每月 " + Billing.yen(fee) + " 日元，" + m + " 个月合计 " + Billing.yen(total) + " 日元（含税）。没有入会费、成婚费等其他费用。");
-        add(l, "付款时间和方法", "签约时付第 1 个月，之后每月同一天用信用卡扣款，共 " + m + " 次。期满不自动续约。");
+        add(l, "费用", (m == 1 ? Billing.yen(fee) + " 日元（含税）。" : "每月 " + Billing.yen(fee) + " 日元，" + m + " 个月合计 " + Billing.yen(total) + " 日元（含税）。") + (marry > 0 ? "没有入会费。成婚后另付成婚费。" : "没有入会费、成婚费等其他费用。"));
+        if (marry > 0) add(l, "成婚费", Billing.yen(marry) + " 日元（含税）。和合同期间由红娘介绍的人成婚时支付；没有成婚不收。以下两项中先发生的一项算作成婚：双方书面确认结婚意思；已经登记结婚。会员在 App 里确认成婚后，" + c.i("payDays") + " 天内付款。确认后 " + c.i("refundDays") + " 天内没有登记并分手的，全额退还。");
+        add(l, "付款时间和方法", m == 1 ? "签约时用信用卡一次付清。期满不自动续约。" : "签约时付第 1 个月，之后每月同一天用信用卡扣款，共 " + m + " 次。期满不自动续约。");
         if (c.bool("special")) add(l, "无条件解约（クーリング・オフ）", "收到合同书面之日起 8 天内，可以用书面或电子方式（App 内“解约”按钮、电子邮件）无条件解约。不收解约金和违约金，已付费用全额退还，已提供的服务也不收费。如果因为我们的不实说明或威胁而没有解约，期限重新计算。");
-        add(l, "中途解约", "8 天之后也可以随时解约。需要支付：已提供服务的费用（按天数计算）＋解约金。解约金为 2 万日元或剩余合同金额的 20%，取较低的一个。多付的部分退还。");
+        add(l, "中途解约", (c.bool("special") ? "8 天之后也可以随时解约。" : "可以随时解约。") + "需要支付：已提供服务的费用（按天数计算）＋解约金。解约金为 2 万日元或剩余合同金额的 20%，取较低的一个。多付的部分退还。");
         add(l, "不保证结果", "我们不保证一定配对或结婚。");
-        add(l, "前受金保全", "没有设立前受金保全措施。费用按月收取，不预收全部费用。");
+        add(l, "前受金保全", "没有设立前受金保全措施。" + (m == 1 ? "服务期间只有 1 个月。" : "费用按月收取，不预收全部费用。"));
         add(l, "特别约定", "没有。请仔细阅读本书面的内容。");
         return Json.map("items", l);
     }
@@ -267,18 +287,21 @@ public class MmService {
         long id = contract.lng("userId");
         Row me = recs.me(id);
         Filters f = criteria(me, contract);
-        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.income,p.tags,p.answers,p.completeness from users u join profiles p on p.user_id=u.id");
+        StringBuilder s = new StringBuilder("select u.id,u.birth_date,u.pref,u.settings,u.last_active_at,u.verified_at,p.marriage,p.has_children,p.marry_when,p.accept_children,p.smoking,p.stay_plan,p.education,p.income,p.tags,p.answers,p.completeness,u.single_on,u.invite_used from users u join profiles p on p.user_id=u.id");
         List<Object> a = new ArrayList<>();
         poolSql(s, a, me, id);
         f.sql(s, a, clock.today());
         s.append(" order by u.last_active_at desc limit 300");
         List<Map<String, Object>> out = new ArrayList<>();
+        Set<String> mine = new HashSet<>(db.list("select code from invite_codes where contract_id=?", contract.lng("id")).stream().map(r -> r.str("code")).toList());
         for (Row r : db.list(s.toString(), a.toArray())) {
             List<String> why = new ArrayList<>();
             int score = (int) Math.round(100 * recs.fitness(me, r, f, why));
-            out.add(Json.map("id", r.lng("id"), "score", score, "why", why, "active", Cards.activeLabel(r.time("lastActiveAt"), clock.now()), "education", Dict.label("education", r.str("education")), "marriage", Dict.label("marriage", r.str("marriage")), "marryWhen", Dict.label("marryWhen", r.str("marryWhen"))));
+            boolean cert = Cards.single(r, clock.today());
+            out.add(Json.map("id", r.lng("id"), "single", cert, "invited", r.has("inviteUsed") && mine.contains(r.str("inviteUsed")), "score", score, "why", why, "active", Cards.activeLabel(r.time("lastActiveAt"), clock.now()), "education", Dict.label("education", r.str("education")), "marriage", Dict.label("marriage", r.str("marriage")), "marryWhen", Dict.label("marryWhen", r.str("marryWhen"))));
         }
-        out.sort(Comparator.comparingInt(x -> -(int) x.get("score")));
+        // 为这位客户邀请来的人排在最前；已通过单身证明的优先，相当于多 5 分
+        out.sort(Comparator.comparingInt(x -> -(int) x.get("score") - (Boolean.TRUE.equals(x.get("single")) ? 5 : 0) - (Boolean.TRUE.equals(x.get("invited")) ? 1000 : 0)));
         List<Map<String, Object>> top = out.subList(0, Math.min(50, out.size()));
         Map<Long, Map<String, Object>> b = cards.brief(top.stream().map(x -> (Long) x.get("id")).toList());
         top.forEach(x -> x.put("card", b.get((Long) x.get("id"))));
@@ -419,7 +442,7 @@ public class MmService {
             list.add(m);
         }
         Row t = db.one("select id from threads where user_id=? and kind='mm'", userId);
-        return Json.map("verified", verified, "prices", Json.map("MM", cfg.i("prices.MM")), "billing", cfg.b("billing.enabled"), "mm", cfg.map("mm"), "consult", consult, "recs", list, "threadId", t == null ? null : t.lng("id"),
-            "contract", c == null ? null : Json.map("id", c.lng("id"), "no", c.str("no"), "status", c.str("status"), "staff", c.str("staffName"), "months", c.i("months"), "startAt", c.time("startAt"), "endAt", c.time("endAt"), "coolingUntil", c.time("coolingUntil"), "unpaid", billing.unpaid(c), "usage", usage(c)));
+        return Json.map("verified", verified, "prices", Json.map("MM", cfg.i("prices.MM")), "billing", cfg.b("billing.enabled"), "mm", cfg.map("mm"), "trial", cfg.map("trial"), "target", cfg.map("target"), "consult", consult, "recs", list, "threadId", t == null ? null : t.lng("id"),
+            "contract", c == null ? null : Json.map("id", c.lng("id"), "no", c.str("no"), "status", c.str("status"), "staff", c.str("staffName"), "kind", c.str("kind"), "months", c.i("months"), "startAt", c.time("startAt"), "endAt", c.time("endAt"), "coolingUntil", c.time("coolingUntil"), "unpaid", billing.unpaid(c), "usage", usage(c)));
     }
 }

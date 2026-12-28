@@ -17,7 +17,7 @@ export function SupportPage() {
 export function ChatPage() {
   const id = +(useParams().id ?? 0), [pc, setPc] = useState(() => matchMedia('(min-width:1024px)').matches);
   useEffect(() => { const m = matchMedia('(min-width:1024px)'), f = () => setPc(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
-  if (!pc) return id ? <Room key={id} id={id} /> : <div className="col"><Head title="消息" /><List /></div>;
+  if (!pc) return id ? <Room key={id} id={id} /> : <div className="col"><Head title="消息" big /><List /></div>;
   return <div className="col wide chatw" style={{ maxWidth: 'none' }}><div className="split"><div className="lst"><h1 style={{ fontSize: 18, padding: '18px 16px 8px' }}>消息</h1><List cur={id} /></div><div className="room">{id ? <Room key={id} id={id} pc /> : <Empty icon="chat" title="选择一个对话" />}</div></div></div>;
 }
 
@@ -32,7 +32,7 @@ function List({ cur }: { cur?: number }) {
   const del = async (id: number) => { try { await api.del('/threads/' + id); toast('已删除，对方那边不受影响'); if (cur === id) nav('/chat'); load(); } catch (e) { fail(e); } };
   return (
     <div>
-      {d.fresh.length > 0 && <><div className="sec2" style={{ margin: '12px 16px 8px' }}>新配对 {d.fresh.length}</div><div className="fresh">{d.fresh.map((t: any) => <Link key={t.id} to={'/chat/' + t.id}><Avatar id={t.peer.photos[0]} size={60} />{t.peer.name}</Link>)}</div><div style={{ height: 8, background: '#F3F6F5' }} /></>}
+      {d.fresh.length > 0 && <><div className="sec2" style={{ margin: '12px 16px 8px' }}>新配对 {d.fresh.length}</div><div className="fresh">{d.fresh.map((t: any) => <Link key={t.id} to={'/chat/' + t.id}><Avatar id={t.peer.photos[0]} size={60} />{t.peer.name}</Link>)}</div></>}
       {d.list.map((t: any) => (
         <div className="thw" key={t.id}>
           <Link className={'th' + (cur === t.id ? ' on' : '')} to={'/chat/' + t.id}>

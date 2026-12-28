@@ -23,7 +23,14 @@ lead: HeartLink 的华人婚介服务，全程中文沟通。适合工作忙、�
 <li>签约期间包含 VIP 权益。</li>
 <li>没有入会费、成婚费等其他费用。按月付款，期满不自动续约。</li>
 </ul>
-<h2>解约</h2>
+{{if single}}<h3>不签约，只请红娘问一次</h3>
+<p>在推荐里看到想认识的人，可以点“请红娘牵线”。红娘先看双方条件，再去问对方愿不愿意见面，对方有 {{single.replyDays}} 天时间回复。对方同意后才付款，每次 {{single.price}} 日元（含税），由红娘安排见面并回访；对方没有同意，不收费用。</p>
+{{end}}{{if trial}}<h3>先试一个月</h3>
+<p>第一次使用的人可以选红娘体验：1 个月 {{trial.price}} 日元（含税），包含一次访谈和 {{trial.quota}} 次有效推荐，到期不会自动续费。</p>
+{{end}}{{if target}}<h3>条件比较具体，请红娘专门去找</h3>
+<p>定向寻偶每月 {{target.price}} 日元，签约期 {{target.months}} 个月（含税），每月 {{target.quota}} 次有效推荐，每 {{target.reportDays}} 天告诉你一次进展。除了会员，红娘也会在外面找人，但对方必须自己同意注册并完成年龄确认后，才会推荐给你。</p>
+<p>这个套餐另有成婚费 {{target.successFee}} 日元（含税），和红娘介绍的人决定结婚后才付。确认成婚后 {{target.refundDays}} 天内没有登记并且分手的，全额退还。</p>
+{{end}}<h2>解约</h2>
 <p>签约期超过 2 个月、总金额超过 5 万日元的婚姻介绍合同，受日本《特定商取引法》保护：</p>
 <ul>
 <li>收到合同书面当天算第 1 天，8 天内可以无条件解约，不用付任何费用。</li>
@@ -35,7 +42,7 @@ lead: HeartLink 的华人婚介服务，全程中文沟通。适合工作忙、�
 <thead><tr><th scope="col"></th><th scope="col">HeartLink 红娘</th><th scope="col">日本的大型结婚相谈所</th></tr></thead>
 <tbody>
 <tr><th scope="row">语言</th><td>中文</td><td>一般是日语</td></tr>
-<tr><th scope="row">收费方式</th><td>只有月费，没有入会费和成婚费</td><td>多数收入会时的费用、月费和成婚料</td></tr>
+<tr><th scope="row">收费方式</th><td>基础套餐只有月费，没有入会费和成婚费</td><td>多数收入会时的费用、月费和成婚料</td></tr>
 <tr><th scope="row">从哪里挑人</th><td>完成年龄确认的 HeartLink 会员</td><td>自己公司和加盟网络的会员，人数多得多</td></tr>
 <tr><th scope="row">单身、收入证明</th><td>会员自愿提交，有标识的才核对过</td><td>多数要求提交，签约前要问清</td></tr>
 <tr><th scope="row">开放地区</th><td>{{prefs}}</td><td>各公司的门店所在地</td></tr>

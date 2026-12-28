@@ -35,17 +35,28 @@ const P: Record<string, ReactNode> = {
   block: <><circle cx="12" cy="12" r="8" /><path d="M6.5 6.5l11 11" /></>,
   phone: <><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 18h2" /></>,
   share: <path d="M12 15V4M8.5 7.5L12 4l3.5 3.5M7 11H5.5v9h13v-9H17" />,
+  gift: <><rect x="4" y="9" width="16" height="11" rx="1.5" /><path d="M3 9h18M12 9v11M12 9c-2-4.5-6.5-4.3-6.5-1.8C5.5 9 9 9 12 9zM12 9c2-4.5 6.5-4.3 6.5-1.8C18.5 9 15 9 12 9z" /></>,
+  people: <><circle cx="9" cy="8.5" r="3" /><path d="M3 19c.5-3.4 2.7-5 6-5s5.500 1.600 6 5M15.500 5.800a3 3 0 0 1 0 5.500M17.500 14.300c2 .6 3.200 2.200 3.500 4.700" /></>,
+  shop: <path d="M4 9.500L5.500 4.500h13L20 9.500M4 9.500a2.700 2.700 0 0 0 5.300 0 2.700 2.700 0 0 0 5.400 0 2.700 2.700 0 0 0 5.300 0M5.500 12.500v7h13v-7M10 19.500v-4h4v4" />,
+  edit: <path d="M5 19l1-4L16.500 4.500l3 3L9 18z" />,
+  copy: <><rect x="8.500" y="8.500" width="11" height="11" rx="2" /><path d="M15.500 5.500v-1h-11v11h1" /></>,
+  home: <path d="M4 11l8-6.500 8 6.500V19.500h-5.500V14h-5v5.500H4z" />,
+  menu: <path d="M4 6.500h16M4 12h16M4 17.500h16" />,
+  search: <><circle cx="11" cy="11" r="6" /><path d="M15.500 15.500L20 20" /></>,
+  yen: <><circle cx="12" cy="12" r="8.500" /><path d="M8.500 7.500l3.500 4.500 3.500-4.500M12 12v5M9 13h6M9 15.200h6" /></>,
+  chart: <path d="M4 4.500v15h16M8.500 16v-4M12.500 16V8M16.500 16v-6" />,
   out: <path d="M14 5H6v14h8M10 12h10M17 9l3 3-3 3" />,
 };
 export function Ico({ n, s = 22, fill = 'none', w = 1.8, style }: { n: string; s?: number; fill?: string; w?: number; style?: CSSProperties }) {
   return <svg width={s} height={s} viewBox="0 0 24 24" fill={fill} stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none', ...style }} aria-hidden="true">{P[n]}</svg>;
 }
 
-export function Head({ title, back, right, left }: { title: ReactNode; back?: string | true | (() => void); right?: ReactNode; left?: ReactNode }) {
+/** big：底部菜单里的一级页面，标题大号、靠左。 */
+export function Head({ title, back, right, left, big }: { title: ReactNode; back?: string | true | (() => void); right?: ReactNode; left?: ReactNode; big?: boolean }) {
   const nav = useNavigate();
   const go = () => (typeof back === 'function' ? back() : typeof back === 'string' ? nav(back) : history.state?.idx > 0 ? nav(-1) : nav('/'));
   return (
-    <header className="hd">
+    <header className={'hd' + (big ? ' big' : '')}>
       <div className="sd">{left ?? (back ? <button className="ib" onClick={go} aria-label="返回"><Ico n="back" s={24} /></button> : null)}</div>
       <h1 className="t">{title}</h1>
       <div className="sd e">{right}</div>
@@ -147,6 +158,9 @@ export function Range({ min, max, lo, hi, onChange, label }: { min: number; max:
     </div>
   );
 }
+
+/** 一组设置项：小标题和白色圆角的列表。 */
+export const Group = ({ t, children }: { t: ReactNode; children: ReactNode }) => <section className="grp"><h2>{t}</h2><div className="list">{children}</div></section>;
 
 export const Badges = ({ l, white }: { l: string[]; white?: boolean }) => <>{l.map((b) => <span key={b} className={'vb' + (white ? ' w' : '')}><Ico n="shield" s={13} w={2.2} />{b}</span>)}</>;
 export const Lock = ({ t = 'VIP' }: { t?: string }) => <span className="lock"><Ico n="lock" s={12} w={2.3} />{t}</span>;

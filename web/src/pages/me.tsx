@@ -6,7 +6,7 @@ import { dict, label, options, words } from '../dict';
 import { L, lang, setLang } from '../i18n';
 import { mdhm, when, ymd } from '../format';
 import { canPrompt, disablePush, enablePush, install, installed, isIOS, onInstallable, pushState, type PushState } from '../pwa';
-import { Avatar, Chips, Confirm, Empty, Err, Field, Head, Ico, Loading, Lock, Range, Row, Sheet, Switch, useBusy, useLoad } from '../ui';
+import { Avatar, Chips, Confirm, Empty, Err, Field, Group, Head, Ico, Loading, Lock, Range, Row, Sheet, Switch, useBusy, useLoad } from '../ui';
 import { Bio, bioBad, CodeInput, useLogout, useTick } from './auth';
 import { PhotoGrid } from './photos';
 import { PaySheet } from './discover';
@@ -15,34 +15,39 @@ import { PaySheet } from './discover';
 export function MePage() {
   const { me, pub } = useApp(), b = me.badges, beta = me.plan?.beta, t = me.plan?.tier, [p] = useLoad(() => api.get('/profile')), browse = me.stage === 'active' || me.stage === 'need_age', [info, setInfo] = useState<'' | 'age' | 'live'>('');
   const cert: [string, string, boolean, string][] = [['age', '年龄确认', b.age, b.age ? '' : '/age'], ['live', '真人认证', b.live, b.age ? '' : '/age'], ['single', '单身证明', b.single, '/certs'], ['education', '学历认证', b.edu, '/certs'], ['income', '收入认证', b.income, '/certs']];
+  const quick = ([['/mm', 'mm', '红娘服务', true], ['/events', 'cal', '线下活动', pub.meetups.enabled], ['/invite', 'gift', '邀请朋友', pub.invite.enabled && me.verified], ['/partners', 'shop', '生活服务', pub.partners.enabled], ['/values', 'heart', '价值观问答', true], ['/likes?tab=visitors', 'eye', '谁看过我', true]] as [string, string, string, boolean][]).filter((x) => x[3]);
   return (
-    <div className="col">
-      <h1 className="vh">我的</h1>
-      <div style={{ background: 'var(--soft)', padding: '20px 16px 16px' }}>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <Avatar id={me.photo?.id} size={76} alt="我的头像" />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 20, fontWeight: 800 }}>{me.nickname ?? '（昵称审核中）'} <span style={{ fontSize: 15, fontWeight: 600 }}>{me.age}</span><span className="mu xs" style={{ marginLeft: 8, fontWeight: 400 }}>{me.memberNo}</span></div>
-            <div className="mu xs" style={{ margin: '3px 0 6px' }}>资料完整度 {me.completeness}%{p?.missing?.length > 0 && <><br />补充“{p.missing[0]}”可以获得更多推荐</>}</div>
-            <div className="prog" role="progressbar" aria-valuenow={me.completeness} aria-valuemin={0} aria-valuemax={100} aria-label="资料完整度"><i style={{ width: me.completeness + '%' }} /></div>
+    <div className="col mid">
+      <Head title="我的" big right={<Link className="ib" to="/notices" aria-label={`通知，${me.unread.notices} 条未读`} style={{ position: 'relative' }}><Ico n="bell" s={24} />{me.unread.notices > 0 && <span className="dot" style={{ left: 22, marginLeft: 0 }}>{me.unread.notices}</span>}</Link>} />
+      <div className="pad"><div className="halves eq">
+        <div className="stack">
+          <div className="card">
+            <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+              <Avatar id={me.photo?.id} size={72} alt="我的头像" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>{me.nickname ?? '（昵称审核中）'} <span style={{ fontSize: 15, fontWeight: 600 }}>{me.age}</span></div>
+                <div className="mu xs" style={{ margin: '1px 0 7px' }}>{me.memberNo}　资料完整度 {me.completeness}%</div>
+                <div className="prog" role="progressbar" aria-valuenow={me.completeness} aria-valuemin={0} aria-valuemax={100} aria-label="资料完整度"><i style={{ width: me.completeness + '%' }} /></div>
+              </div>
+            </div>
+            {p?.missing?.length > 0 && <p className="mu xs" style={{ marginTop: 10 }}>补充“{p.missing[0]}”可以获得更多推荐</p>}
+            <div className="two" style={{ marginTop: 14 }}><Link className="btn sec s" to="/me/edit">编辑资料</Link>{browse && <Link className="btn sec s" to={'/u/' + me.id}>别人看到的我</Link>}</div>
           </div>
-          <Link className="ib" to="/notices" aria-label={`通知，${me.unread.notices} 条未读`} style={{ position: 'relative', alignSelf: 'flex-start' }}><Ico n="bell" s={24} />{me.unread.notices > 0 && <span className="dot" style={{ left: 22, marginLeft: 0 }}>{me.unread.notices}</span>}</Link>
+          {!browse && <Link to="/progress" className="ban"><Ico n="clock" s={18} />{me.stage === 'rejected' ? '有内容没有通过审核，点这里修改' : '资料正在审核，点这里看进度'}</Link>}
+          <div className="list certs">{cert.map(([k, n, ok, to]) => { const inner = <><div className="ic"><Ico n="shield" s={20} /></div>{n}<i>{ok ? '已认证' : to ? '去认证' : '未认证'}</i></>, c = ok ? 'ok' : ''; return !to ? <button key={k} className={c} onClick={() => setInfo(k as 'age')}>{inner}</button> : <Link key={k} to={to} className={c}>{inner}</Link>; })}</div>
+          {me.plan && <Link className="plancard" to={beta || t !== 'FREE' ? '/membership' : '/plans'}><div style={{ flex: 1 }}><b>{beta ? '内测会员' : t === 'FREE' ? '普通会员' : t + ' 会员'}</b><div className="xs" style={{ opacity: 0.88 }}>{beta ? '内测期间免费使用全部 VIP 权益' : t === 'FREE' ? '开通 VIP，喜欢不限次数、查看谁喜欢我' : me.plan.until ? `${ymd(me.plan.until)} ${me.plan.autoRenew ? '自动续费' : '到期'}` : ''}</div></div><span className="goldb">{t === 'FREE' && !beta ? '开通' : '管理'}</span></Link>}
         </div>
-        <div className="two" style={{ marginTop: 14 }}><Link className="btn sec s" to="/me/edit">编辑资料</Link>{browse && <Link className="btn sec s" to={'/u/' + me.id}>别人看到的我</Link>}</div>
-      </div>
-      <div style={{ display: 'flex', padding: '16px 8px', borderBottom: '8px solid #F3F6F5' }}>
-        {cert.map(([k, n, ok, to]) => { const inner = <><div style={{ width: 42, height: 42, borderRadius: '50%', margin: '0 auto 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: ok ? 'var(--light)' : '#F1F4F3', color: ok ? 'var(--pri)' : '#7F918D' }}><Ico n="shield" /></div>{n}<div style={{ color: ok ? 'var(--ok)' : 'var(--pri)', fontWeight: 700 }}>{ok ? '已认证' : to ? '去认证' : '未认证'}</div></>; return !to ? <button key={k} style={{ flex: 1, textAlign: 'center', fontSize: 12 }} onClick={() => setInfo(k as 'age')}>{inner}</button> : <Link key={k} to={to} style={{ flex: 1, textAlign: 'center', fontSize: 12, color: 'inherit' }}>{inner}</Link>; })}
-      </div>
-      {!browse && <Link to="/progress" className="ban" style={{ margin: '12px 16px 0' }}><Ico n="clock" s={18} />{me.stage === 'rejected' ? '有内容没有通过审核，点这里修改' : '资料正在审核，点这里看进度'}</Link>}
-      {me.plan && <Link className="plancard" style={{ margin: '12px 16px' }} to={beta || t !== 'FREE' ? '/membership' : '/plans'}><div style={{ flex: 1 }}><b>{beta ? '内测会员' : t === 'FREE' ? '普通会员' : t + ' 会员'}</b><div className="xs" style={{ opacity: 0.88 }}>{beta ? '内测期间免费使用全部 VIP 权益' : t === 'FREE' ? '开通 VIP，喜欢不限次数、查看谁喜欢我' : me.plan.until ? `${ymd(me.plan.until)} ${me.plan.autoRenew ? '自动续费' : '到期'}` : ''}</div></div><span className="goldb">{t === 'FREE' && !beta ? '开通' : '管理'}</span></Link>}
-      {browse && <Row to="/values" icon="heart" e={`${me.answered}/12`}>价值观问答</Row>}
-      <Row to="/mm" icon="mm">我的红娘服务</Row>
-      <Row to="/likes?tab=visitors" icon="eye" e={t === 'FREE' && !beta ? <Lock /> : null}>谁看过我</Row>
-      <Row to="/safety" icon="shield">安全中心</Row>
-      <Row to="/settings" icon="gear">设置</Row>
-      <Row to="/support" icon="help">帮助与客服</Row>
-      {!installed() && <Row to="/install" icon="phone">添加到主屏幕</Row>}
-      <p className="mu xs c" style={{ padding: '18px 16px 26px' }}><Link to="/terms">利用规约</Link>　<Link to="/privacy">隐私政策</Link>　<Link to="/law">特定商取引法表记</Link><br />© HeartLink{pub.dev && ' · 开发环境'}</p>
+        <div className="stack">
+          {browse && <div className="list quick">{quick.map(([to, i, n]) => <Link key={to} to={to}><span className="ic"><Ico n={i} s={23} /></span>{n}{to === '/values' && me.answered < 12 && <span className="mu xs" style={{ display: 'block' }}>{me.answered}/12</span>}{i === 'eye' && t === 'FREE' && !beta && <span style={{ display: 'block' }}><Lock /></span>}</Link>)}</div>}
+          <div className="list">
+            <Row to="/safety" icon="shield">安全中心</Row>
+            <Row to="/settings" icon="gear">设置</Row>
+            <Row to="/support" icon="help">帮助与客服</Row>
+            {!installed() && <Row to="/install" icon="phone">添加到主屏幕</Row>}
+          </div>
+          <p className="mu xs c" style={{ padding: '6px 0 10px' }}><Link to="/terms">利用规约</Link>　<Link to="/privacy">隐私政策</Link>　<Link to="/law">特定商取引法表记</Link><br />© HeartLink{pub.dev && ' · 开发环境'}</p>
+        </div>
+      </div></div>
       {info && <Sheet title={info === 'age' ? '年龄确认' : '真人认证'} onClose={() => setInfo('')}><p className="mu" style={{ fontSize: 14, margin: '6px 0 18px' }}>{info === 'age' ? '已用证件确认你年满 18 岁。' : b.live ? '已核对自拍和证件照片是同一个人。' : '年龄确认时会核对自拍和证件照片。你那次没有核对成功，需要这个标识时请联系客服。'}</p><button className="btn pri" onClick={() => setInfo('')}>知道了</button></Sheet>}
     </div>
   );
@@ -123,30 +128,37 @@ export function SettingsPage() {
   const beforeOut = async () => { await disablePush().catch(() => {}); await out(); };
   const line = (t: string, e: React.ReactNode, sub?: string) => <div className="li"><div>{t}{sub && <div className="mu xs">{sub}</div>}</div><span className="e">{e}</span></div>;
   return (
-    <div className="col">
+    <div className="col mid">
       <Head title="设置" back="/me" />
-      <div className="sec2" style={{ padding: '0 16px' }}>隐私</div>
+      <div className="pad"><div className="halves eq"><div>
+      <Group t="隐私">
       <Row onClick={() => setM('vis')} e={st.visibility === 'all' ? '所有认证会员' : '仅我喜欢的人'}>资料可见范围</Row>
       {line('隐身浏览', svip ? <Switch label="隐身浏览" on={st.stealth} onChange={(v) => put({ stealth: v })} /> : <button onClick={() => setM('svip')}><Lock t="SVIP" /></button>, '看别人资料时不留下记录')}
       <Row onClick={() => (svip ? setM('city') : setM('svip'))} e={svip ? L(st.travelPref) || '未开启' : <Lock t="SVIP" />}>切换城市</Row>
       <Row to="/settings/companies" e={st.companyCount ? st.companyCount + ' 家' : ''}>不让这些公司的人看到我</Row>
       <Row to="/settings/blocks" e={st.blockCount ? st.blockCount + ' 人' : ''}>屏蔽列表</Row>
-      <div className="sec2" style={{ padding: '0 16px' }}>通知</div>
+      </Group>
+      <Group t="通知">
       {push === 'on' || push === 'off' ? line('这台设备接收推送', <Switch label="这台设备接收推送" on={push === 'on'} onChange={togglePush} />) : <div className="li"><div>这台设备接收推送<div className="mu xs">{push === 'need_install' ? '请先把 HeartLink 添加到主屏幕，再从主屏幕打开' : push === 'denied' ? '通知被浏览器拦截，请在浏览器的网站设置里允许' : '这个浏览器或环境不支持推送，会用邮件通知'}</div></div>{push === 'need_install' && <Link className="link e" to="/install">怎么加</Link>}</div>}
       {line('新配对、新消息', <Switch label="新配对、新消息" on={st.notify.match} onChange={(v) => put({ notify: { match: v } })} />)}
       {line('通知里显示消息内容', <Switch label="通知里显示消息内容" on={st.notify.preview} onChange={(v) => put({ notify: { preview: v } })} />, '关闭时只显示“你有新消息”')}
       {line('红娘推荐与见面提醒', <Switch label="红娘推荐与见面提醒" on={st.notify.mm} onChange={(v) => put({ notify: { mm: v } })} />)}
       {line('活动与优惠', <Switch label="活动与优惠" on={st.notify.promo} onChange={(v) => put({ notify: { promo: v } })} />)}
-      <div className="sec2" style={{ padding: '0 16px' }}>账号</div>
+      </Group>
+      </div><div>
+      <Group t="账号">
       <Row to="/settings/contact/sms" e={me.phone ?? '未绑定'}>手机号</Row>
       <Row to="/settings/contact/email" e={me.email ?? '未绑定'}>邮箱</Row>
       {(me.stage === 'active' || me.stage === 'need_age') && <Row to="/membership">会员管理与自动续费</Row>}
       <Row onClick={() => setM('pause')} e={me.paused ? '已暂停' : ''}>{me.paused ? '恢复展示资料' : '暂停资料（休息一下）'}</Row>
       <Row onClick={() => setM('out')}>退出登录</Row>
-      <div className="sec2" style={{ padding: '0 16px' }}>关于</div>
+      </Group>
+      <Group t="关于">
       <Row onClick={() => setM('lang')} e={lang === 'ja' ? '日本語' : '中文'}>界面语言</Row>
       <Row to="/terms">利用规约</Row><Row to="/privacy">隐私政策</Row><Row to="/community">社区准则</Row><Row to="/law">特定商取引法表记</Row>
-      <div className="pad"><Link className="btn dan" to="/settings/delete">注销账号</Link><p className="mu xs" style={{ marginTop: 8 }}>注销后 7 天内可以撤回；有效订阅须先取消自动续费。</p></div>
+      </Group>
+      <Link className="btn txt badt" style={{ marginTop: 14 }} to="/settings/delete">注销账号</Link><p className="mu xs c" style={{ marginTop: 4 }}>注销后 7 天内可以撤回；有效订阅须先取消自动续费。</p>
+      </div></div></div>
       {m === 'vis' && <Sheet title="谁可以看到我的资料" onClose={() => setM('')}><div role="radiogroup" style={{ marginTop: 12 }}>{[['all', '所有认证会员', '会出现在合适的人的推荐里'], ['liked', '仅我喜欢的人', '不会出现在别人的推荐里，只有你喜欢过的人能看到']].map(([k, t, d]) => <button key={k} className="opt" role="radio" aria-checked={st.visibility === k} onClick={async () => { await put({ visibility: k }); setM(''); }}><span className="rad" /><span><b>{t}</b><br /><span className="mu">{d}</span></span></button>)}</div></Sheet>}
       {m === 'lang' && <Sheet title="界面语言" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>第一次打开时按手机或浏览器的语言选择。通知和邮件也用这里选的语言；会员自己写的内容不翻译。</p><Chips items={[['zh', '中文'], ['ja', '日本語']]} value={lang} onChange={(v) => (v === lang ? setM('') : setLang(v))} /></Sheet>}
       {m === 'city' && <Sheet title="切换城市" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>选择后，从明天起按这个地区推荐。你的资料仍显示真实居住地。</p><Chips items={[['', '不切换'], ...words(pub.openPrefs)]} value={st.travelPref ?? ''} onChange={async (v) => { await put({ travelPref: v || null }); setM(''); }} /></Sheet>}
@@ -165,7 +177,7 @@ export function CompaniesPage() {
       <div className="pad">
         <p className="mu" style={{ marginBottom: 14 }}>对方在资料里填写了同一家公司时，你们互相看不到对方。没有填写公司名的人无法识别。公司名加密保存，不会显示给任何会员。</p>
         <form className="two" onSubmit={(e) => { e.preventDefault(); run(async () => { try { set(await api.post('/settings/companies', { name: n })); setN(''); reload(); } catch (x) { fail(x); } }); }}><input className="inp w2" aria-label="公司名" placeholder="公司名" maxLength={60} value={n} onChange={(e) => setN(e.target.value)} /><button className="btn pri" disabled={!n.trim() || b}>添加</button></form>
-        <div style={{ marginTop: 14 }}>{(d ?? []).map((c) => <div key={c.key} className="li" style={{ padding: '10px 0' }}>{c.name}<button className="link e" onClick={async () => { try { set(await api.del('/settings/companies/' + c.key)); reload(); } catch (x) { fail(x); } }}>删除</button></div>)}</div>
+        <div className="list" style={{ marginTop: 14 }}>{(d ?? []).map((c) => <div key={c.key} className="li">{c.name}<button className="link e" onClick={async () => { try { set(await api.del('/settings/companies/' + c.key)); reload(); } catch (x) { fail(x); } }}>删除</button></div>)}</div>
       </div>
     </div>
   );
@@ -175,7 +187,7 @@ export function BlocksPage() {
   const { fail, reload, toast } = useApp(), [d, load, err] = useLoad<any>(() => api.get('/blocks')), [x, setX] = useState<any>(null), l = Array.isArray(d) ? d : d?.items ?? [];
   if (err) return <div className="col"><Head title="屏蔽列表" back /><Err e={err} retry={load} /></div>;
   return (
-    <div className="col"><Head title="屏蔽列表" back />{!d ? <Loading /> : !l.length ? <Empty icon="block" title="没有屏蔽任何人"><p>在资料页或聊天页的菜单里可以屏蔽对方。</p></Empty> : l.map((u: any) => <div key={u.id ?? u.userId} className="li"><span>{u.name ?? u.nickname}<span className="mu xs">　{when(u.createdAt ?? u.at)}</span></span><button className="link e" onClick={() => setX(u)}>解除</button></div>)}
+    <div className="col"><Head title="屏蔽列表" back />{!d ? <Loading /> : !l.length ? <Empty icon="block" title="没有屏蔽任何人"><p>在资料页或聊天页的菜单里可以屏蔽对方。</p></Empty> : <div className="pad"><div className="list">{l.map((u: any) => <div key={u.id ?? u.userId} className="li"><span>{u.name ?? u.nickname}<span className="mu xs">　{when(u.createdAt ?? u.at)}</span></span><button className="link e" onClick={() => setX(u)}>解除</button></div>)}</div></div>}
       {x && <Confirm title="解除屏蔽？" text="解除后可能会重新互相推荐。以前的对话不会恢复。" yes="解除" onClose={() => setX(null)} onYes={async () => { try { await api.del('/blocks/' + (x.id ?? x.userId)); await load(); reload(); toast('已解除'); } catch (e) { fail(e); } setX(null); }} />}
     </div>
   );
@@ -225,7 +237,7 @@ export function DeletePage() {
 export function NoticesPage() {
   const { reload } = useApp(), [d, load, err] = useLoad<any[]>(() => api.get('/notifications').then((r) => { reload(); return r; }));
   return (
-    <div className="col"><Head title="通知" back="/me" />{err ? <Err e={err} retry={load} /> : !d ? <Loading /> : !d.length ? <Empty icon="bell" title="没有通知" /> : d.map((n) => { const inner = <div style={{ flex: 1, minWidth: 0 }}><div style={{ display: 'flex', gap: 8 }}><b>{n.title}</b>{!n.readAt && <span className="un" style={{ alignSelf: 'center', minWidth: 8, padding: 0, width: 8, height: 8 }} aria-label="未读" />}<span className="mu xs" style={{ marginLeft: 'auto' }}>{when(n.createdAt)}</span></div><div className="sm" style={{ color: 'var(--ink2)', whiteSpace: 'pre-wrap' }}>{n.body}</div></div>; return n.link && n.link !== '/notices' ? <Link className="li" key={n.id} to={n.link}>{inner}</Link> : <div className="li" key={n.id}>{inner}</div>; })}</div>
+    <div className="col"><Head title="通知" back="/me" />{err ? <Err e={err} retry={load} /> : !d ? <Loading /> : !d.length ? <Empty icon="bell" title="没有通知" /> : <div className="pad"><div className="list">{d.map((n) => { const inner = <div style={{ flex: 1, minWidth: 0 }}><div style={{ display: 'flex', gap: 8 }}><b>{n.title}</b>{!n.readAt && <span className="un" style={{ alignSelf: 'center', minWidth: 8, padding: 0, width: 8, height: 8 }} aria-label="未读" />}<span className="mu xs" style={{ marginLeft: 'auto' }}>{when(n.createdAt)}</span></div><div className="sm" style={{ color: 'var(--ink2)', whiteSpace: 'pre-wrap' }}>{n.body}</div></div>; return n.link && n.link !== '/notices' ? <Link className="li" key={n.id} to={n.link}>{inner}</Link> : <div className="li" key={n.id}>{inner}</div>; })}</div></div>}</div>
   );
 }
 
@@ -233,18 +245,19 @@ export function NoticesPage() {
 export function SafetyPage() {
   const { me } = useApp();
   return (
-    <div className="col"><Head title="安全中心" back="/me" />
-      <div className="pad stack">
+    <div className="col mid"><Head title="安全中心" back="/me" />
+      <div className="pad"><div className="halves eq"><div className="stack">
         {me.restrict && <Link to="/safety/appeal" className="ban red"><Ico n="warn" s={18} /><span>你的账号目前受到限制：{me.restrict.reason}{me.restrict.until && `，到 ${mdhm(me.restrict.until)} 为止`}。点这里查看和申诉。</span></Link>}
         <div className="card" style={{ background: '#FFF7F0', borderColor: '#EFCFB2' }}><h2 style={{ fontSize: 16 }}>遇到这些情况，请立刻停止并举报</h2><ul className="sm" style={{ paddingLeft: 18, margin: '8px 0 0' }}><li>劝你投资、买虚拟货币、开户或下载其他 App</li><li>以生病、事故、机票等理由借钱或要求转账</li><li>刚认识就要求离开 HeartLink 用其他软件联系</li><li>索要证件、银行卡、验证码或私密照片</li></ul></div>
         <div className="card"><h2 style={{ fontSize: 16 }}>第一次见面</h2><ul className="sm" style={{ paddingLeft: 18, margin: '8px 0 0' }}><li>白天在人多的公共场所见面，自己安排往返</li><li>把时间地点告诉朋友或家人</li><li>不要去对方家里，也不要让对方送到自己家门口</li><li>饮料不要离开视线；感觉不对随时离开</li></ul></div>
+        </div><div className="stack">
         <div className="card"><h2 style={{ fontSize: 16 }}>紧急联系</h2><dl><div className="kv"><dt>紧急危险</dt><dd><a href="tel:110">110</a>（警察）</dd></div><div className="kv"><dt>警察咨询</dt><dd><a href="tel:#9110">#9110</a></dd></div><div className="kv"><dt>消费纠纷</dt><dd><a href="tel:188">188</a>（消费者热线）</dd></div></dl></div>
-        <Row to="/settings/blocks" icon="block">屏蔽列表</Row>
+        <div className="list"><Row to="/settings/blocks" icon="block">屏蔽列表</Row>
         <Row to="/safety/appeal" icon="flag">处理记录与申诉</Row>
         <Row to="/guide" icon="shield">完整安全指南</Row>
-        <Row to="/support" icon="help">联系客服</Row>
+        <Row to="/support" icon="help">联系客服</Row></div>
         <p className="mu xs">举报方法：打开对方资料或聊天，点右上角“…”，选择“举报”。</p>
-      </div>
+      </div></div></div>
     </div>
   );
 }

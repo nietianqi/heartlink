@@ -20,14 +20,15 @@ public interface PaymentProvider {
     Setup startSetup(long userId, String customerId, String returnUrl);
     /** 还没有完成时返回 null。 */
     Card finishSetup(String setupId);
-    Result subscribe(Card card, String plan, int price, String orderNo);
+    /** 每 months 个月扣款一次。 */
+    Result subscribe(Card card, String plan, int months, int price, String orderNo);
     Result payOnce(Card card, int amount, String title, String orderNo);
     /** 本人验证后再查一次结果。 */
     Result check(String paymentId, String subscriptionId);
     /** 付款请求没有得到回复时，按订单号查询到底有没有付款；none 表示没有找到。 */
     Result find(Card card, boolean subscription, String orderNo);
-    /** 一个订阅在本系统里应有的样子。price、plan 从下一期开始生效；periodEnd 是下次扣款时间。 */
-    record Target(String subscriptionId, String methodId, String plan, int price, boolean renew, boolean ended, boolean paused, LocalDateTime periodEnd) {}
+    /** 一个订阅在本系统里应有的样子。plan、months、price 从下一期开始生效；periodEnd 是下次扣款时间。 */
+    record Target(String subscriptionId, String methodId, String plan, int months, int price, boolean renew, boolean ended, boolean paused, LocalDateTime periodEnd) {}
     /** 把服务商那边的订阅调成和 Target 一致。可以重复调用；失败时抛 ApiException，由 Billing 稍后重试。 */
     void sync(Target t);
     /** 取消还没有在本系统开通的订阅（本人验证没有完成）。 */

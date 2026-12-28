@@ -29,7 +29,7 @@ public class Site {
 
     /** App 自己的页面（需要登录或只在 App 里有意义），不收录。和 web/src/main.tsx 的路由保持一致，SiteTest 会核对。 */
     static final Pattern APP = Pattern.compile("/(login/(sms|email)|onboarding|progress|age|u/\\d+|filters|likes|chat(/\\d+)?|support|plans|checkout/\\w+|membership|card/return|dev/card"
-        + "|mm(/book|/rec/\\d+|/contract/\\d+)?|me(/edit)?|certs|values|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
+        + "|mm(/book|/rec/\\d+|/contract/\\d+|/single/\\d+)?|invite(/[A-Za-z0-9-]+)?|events(/\\d+(/people)?)?|partners|me(/edit)?|certs|values|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
     private static final Pattern BOT = Pattern.compile("(?i)bot|crawl|spider|slurp|preview|fetch|headless|lighthouse|monitor|python|curl|wget|java|go-http|facebookexternalhit|^$");
     private static final Pattern IF = Pattern.compile("\\{\\{if (\\w+)}}(.*?)(?:\\{\\{else}}(.*?))?\\{\\{end}}", Pattern.DOTALL);
     private static final Pattern VAR = Pattern.compile("\\{\\{([^{}]+)}}");
@@ -303,6 +303,7 @@ public class Site {
         return switch (k) {
             case "billing" -> cfg.b("billing.enabled");
             case "super" -> cfg.b("billing.enabled") && cfg.b("super.enabled");
+            case "terms", "single", "trial", "target", "meetups", "partners", "invite" -> cfg.b(k + ".enabled");
             case "seller" -> !cfg.s("seller.name").isBlank();
             case "email" -> !cfg.s("seller.email").isBlank();
             default -> throw new IllegalArgumentException("未知条件 " + k);
@@ -321,12 +322,14 @@ public class Site {
         if (k.startsWith("block ")) return block(p, k.substring(6).strip());
         if (k.startsWith("price.")) return yen(cfg.i("prices." + k.substring(6)));
         if (k.startsWith("q.")) { int n = cfg.i("quotas." + k.substring(2)); return n < 0 ? (p.ja() ? "無制限" : "不限") : String.valueOf(n); }
+        if (k.startsWith("avg.")) return yen(Math.round(cfg.i("prices." + k.substring(4)) / Double.parseDouble(k.substring(k.length() - 1)))); // 3 个月、6 个月会员平均每月的价格
         return switch (k) {
             case "h1" -> p.h1;
             case "lead" -> p.lead;
             case "join" -> join(p);
             case "mmTotal" -> yen((long) cfg.i("prices.MM") * cfg.i("mm.months"));
-            case "mm.quota", "mm.months", "mm.replyDays" -> String.valueOf(cfg.i(k));
+            case "mm.quota", "mm.months", "mm.replyDays", "terms.leaveMonths", "single.replyDays", "trial.quota", "target.quota", "target.months", "target.refundDays", "target.reportDays", "meetups.cancelDays", "meetups.pickHours", "invite.rewardDays" -> String.valueOf(cfg.i(k));
+            case "single.price", "trial.price", "target.price", "target.successFee", "meetups.price" -> yen(cfg.i(k));
             case "superPrice" -> yen(cfg.i("super.price"));
             case "idDays" -> String.valueOf(cfg.i("review.idImageDays"));
             case "photoHours" -> String.valueOf(cfg.i("review.photoHours"));

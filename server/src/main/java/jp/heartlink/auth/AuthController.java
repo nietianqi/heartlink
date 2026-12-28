@@ -2,7 +2,7 @@ package jp.heartlink.auth;
 
 import jakarta.servlet.http.*;
 import jp.heartlink.common.*;
-import jp.heartlink.member.Waitlist;
+import jp.heartlink.member.*;
 import jp.heartlink.site.Site;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,9 +21,11 @@ public class AuthController {
     private final Waitlist waitlist;
     private final Events events;
     private final Site site;
+    private final Invites invites;
+    private final Cfg cfg;
 
-    public AuthController(Db db, AppClock clock, Crypto crypto, Otp otp, Sessions sessions, Waitlist waitlist, Events events, Site site) {
-        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.sessions = sessions; this.waitlist = waitlist; this.events = events; this.site = site;
+    public AuthController(Db db, AppClock clock, Crypto crypto, Otp otp, Sessions sessions, Waitlist waitlist, Events events, Site site, Invites invites, Cfg cfg) {
+        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.sessions = sessions; this.waitlist = waitlist; this.events = events; this.site = site; this.invites = invites; this.cfg = cfg;
     }
 
     @Open @PostMapping("/otp")
@@ -81,8 +83,10 @@ public class AuthController {
         var cities = Dict.prefs().get(pref);
         ApiException.check(cities.isEmpty() || cities.contains(city), "请选择区市");
         LocalDateTime now = clock.now();
-        String wait = waitlist.reason(gender, pref);
+        String wait = waitlist.reason(gender, pref), invite = Invites.clean(b.text("invite", "邀请码", 24, false));
+        ApiException.check(invite != null || !cfg.b("invite.required"), "现在是邀请制内测，请填写邀请码");
         db.run(() -> {
+            if (invite != null) invites.use(me.id(), invite);
             db.exec("update users set gender=?,birth_date=?,pref=?,city=?,declaration=?,status=?,waitlist_reason=?,waitlisted_at=? where id=?",
                 gender, birth, pref, cities.isEmpty() ? null : city, Json.str(Json.map("adult", true, "single", true, "resident", true, "at", now)),
                 wait == null ? "onboarding" : "waitlist", wait, wait == null ? null : now, me.id());

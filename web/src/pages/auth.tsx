@@ -113,10 +113,44 @@ const age18 = () => { const d = new Date(Date.now() + 9 * 3600e3); d.setUTCFullY
 export const ageOf = (s: string) => { const n = new Date(Date.now() + 9 * 3600e3), [y, m, d] = s.split('-').map(Number); return n.getUTCFullYear() - y - (n.getUTCMonth() + 1 < m || (n.getUTCMonth() + 1 === m && n.getUTCDate() < d) ? 1 : 0); };
 
 /** 第 1 步：三项声明；第 2 步前半：性别、出生日期、居住地。 */
+/** 别人发来的邀请码：注册完成前一直记着，中途关掉页面也不会丢。 */
+const INV = 'hl_invite';
+const invited = () => { try { return localStorage.getItem(INV) ?? ''; } catch { return ''; } };
+
+/** 朋友发来的邀请链接 /invite/邀请码 */
+export function InvitedPage() {
+  const { pub } = useApp(), code = (useParams().code ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
+  useEffect(() => { if (code) try { localStorage.setItem(INV, code); } catch { /* 浏览器不允许保存时，注册时手动填写 */ } }, [code]);
+  return (
+    <div className="wel">
+      <div className="tp"><div className="logo">HeartLink</div><LangSwitch /></div>
+      <div className="stack" style={{ padding: '26px 22px 20px', flex: 1 }}>
+        <h1 style={{ fontSize: 26 }}>朋友邀请你<br />加入 HeartLink</h1>
+        <p className="mu" style={{ fontSize: 14 }}>给居住在日本、认真找结婚对象的单身华人。</p>
+        {pub.invite.enabled && <div className="card soft"><div className="mu xs">邀请码</div><b style={{ fontSize: 24, letterSpacing: 3 }}>{code}</b>{pub.invite.rewardDays > 0 && <p className="sm" style={{ marginTop: 4 }}>注册并完成资料审核和年龄确认后，你和朋友各得 {pub.invite.rewardDays} 天 VIP。</p>}</div>}
+        <div style={{ paddingTop: 10 }}>{pub.welcome.points.map((p: any, i: number) => <div className="step" key={p.title}><span className="num" style={{ width: 38, height: 38 }}><Ico n={['shield', 'pin', 'mm'][i] ?? 'check'} s={21} /></span><div><b>{p.title}</b><div className="mu">{p.text}</div></div></div>)}</div>
+      </div>
+      <div className="stack" style={{ padding: '0 22px 26px' }}>
+        <Link className="btn pri" to="/login/sms">用手机号注册</Link>
+        <Link className="btn sec" to="/login/email">用邮箱注册</Link>
+        <p className="mu xs c">继续即表示同意<Link to="/terms">《利用规约》</Link>和<Link to="/privacy">《隐私政策》</Link>。</p>
+      </div>
+    </div>
+  );
+}
+
 export function Register() {
   const { pub, reload, fail } = useApp(), out = useLogout();
   const [step, setStep] = useState(1), [d, setD] = useState([false, false, false]);
   const [f, setF] = useState<any>({ gender: null, birthDate: '', pref: Object.keys(dict.prefs)[0], city: '' }), [b, run] = useBusy(), [ask, setAsk] = useState(false);
+  const [inv, setInv] = useState(invited), [ist, setIst] = useState<{ ok: boolean; days?: number; text?: string } | null>(null);
+  useEffect(() => {
+    const c = inv.trim();
+    setIst(null);
+    if (!pub.invite.enabled || c.length < 4) return;
+    const t = setTimeout(() => api.post('/invites/check', { code: c }).then((r) => setIst({ ok: true, days: r.days })).catch((e) => setIst({ ok: false, text: e.message })), 400);
+    return () => clearTimeout(t);
+  }, [inv, pub.invite.enabled]);
   const cities = dict.prefs[f.pref] ?? [], open = pub.openPrefs.includes(f.pref);
   if (step === 1) return (
     <div className="col">
@@ -130,9 +164,9 @@ export function Register() {
       <div className="foot"><button className="btn pri" disabled={!d.every(Boolean)} onClick={() => setStep(2)}>确认并继续</button></div>
     </div>
   );
-  const ok = f.gender && f.birthDate && f.pref && (!open || f.city), young = f.birthDate && f.birthDate > age18();
+  const ok = f.gender && f.birthDate && f.pref && (!open || f.city) && (!pub.invite.enabled || (inv.trim() ? ist?.ok : !pub.invite.required)), young = f.birthDate && f.birthDate > age18();
   const submit = async () => {
-    try { await api.post('/auth/register', { adult: true, single: true, resident: true, gender: f.gender, birthDate: f.birthDate, pref: f.pref, city: f.city || null }); await reload(); }
+    try { await api.post('/auth/register', { adult: true, single: true, resident: true, gender: f.gender, birthDate: f.birthDate, pref: f.pref, city: f.city || null, invite: pub.invite.enabled && inv.trim() ? inv.trim() : undefined }); try { localStorage.removeItem(INV); } catch { /* 不影响注册 */ } await reload(); }
     catch (e) { fail(e); setAsk(false); }
   };
   return (
@@ -148,6 +182,7 @@ export function Register() {
             {open && <select className="inp" aria-label="区市" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}><option value="">请选择区市</option>{words(cities).map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select>}
           </div>
         </Field>
+        {pub.invite.enabled && <Field label="邀请码" req={pub.invite.required} hint={pub.invite.required ? '目前凭邀请码注册' : '没有可以不填'} htmlFor="iv" err={ist && !ist.ok ? ist.text : null}><input id="iv" className="inp" maxLength={20} autoCapitalize="characters" autoComplete="off" value={inv} onChange={(e) => setInv(e.target.value.toUpperCase())} />{ist?.ok && <p className="xs okt" style={{ marginTop: 4 }}>{ist.days ? `邀请码有效，完成认证后你和朋友各得 ${ist.days} 天 VIP` : '邀请码有效'}</p>}</Field>}
         {!open && <div className="ban"><Ico n="pin" s={18} />{L(f.pref)}还没有开放。你可以先进入候补名单，开放后按顺序通知你。</div>}
       </div>
       <div className="foot"><button className="btn pri" disabled={!ok || !!young || b} onClick={() => setAsk(true)}>下一步</button></div>

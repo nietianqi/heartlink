@@ -35,11 +35,12 @@ public class Seed implements ApplicationRunner {
     private final AppProps props;
     private final Cfg cfg;
     private final Story story;
+    private final Growth growth;
     private final boolean seed, full;
     private final String login, password;
 
-    public Seed(Db db, AppClock clock, Crypto crypto, Otp otp, PhotoController photos, AppProps props, Cfg cfg, Story story, @Value("${app.seed:false}") String seed, @Value("${ADMIN_LOGIN:}") String login, @Value("${ADMIN_PASSWORD:}") String password) {
-        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.photos = photos; this.props = props; this.cfg = cfg; this.story = story; this.full = seed.equalsIgnoreCase("full"); this.seed = full || seed.equalsIgnoreCase("true"); this.login = login; this.password = password;
+    public Seed(Db db, AppClock clock, Crypto crypto, Otp otp, PhotoController photos, AppProps props, Cfg cfg, Story story, Growth growth, @Value("${app.seed:false}") String seed, @Value("${ADMIN_LOGIN:}") String login, @Value("${ADMIN_PASSWORD:}") String password) {
+        this.db = db; this.clock = clock; this.crypto = crypto; this.otp = otp; this.photos = photos; this.props = props; this.cfg = cfg; this.story = story; this.growth = growth; this.full = seed.equalsIgnoreCase("full"); this.seed = full || seed.equalsIgnoreCase("true"); this.login = login; this.password = password;
     }
 
     @Override public void run(ApplicationArguments args) {
@@ -109,7 +110,7 @@ public class Seed implements ApplicationRunner {
         // 演示环境打开付费功能，方便查看套餐页；经营者信息保持空白
         cfg.set("billing", Json.map("enabled", true), null);
         cfg.set("super", Json.map("enabled", true, "price", 200, "validDays", 90, "dailyMax", 10), null);
-        if (full) story.write(ids);
+        if (full) { story.write(ids); growth.write(ids); }
         LoggerFactory.getLogger(Seed.class).info("已写入 {} 位演示会员：手机号 090-0000-0001 起，验证码显示在登录页", all.size());
     }
 

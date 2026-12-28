@@ -14,8 +14,8 @@ export function LikesPage() {
   const items = (d?.items ?? []).filter((x: any) => !done.includes(x.id));
   const skip = async (id: number) => { setDone([...done, id]); await api.post('/skips', { to: id }).catch(() => {}); };
   return (
-    <div className="col">
-      <Head title="心动" />
+    <div className="col mid">
+      <Head title="心动" big />
       <div className="tabs" role="tablist">{tabs.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setQ(k === 'got' ? {} : { tab: k }, { replace: true })}>{t}{tab === k && d && !d.locked && d.count > 0 ? ' ' + d.count : k === 'got' && tab === k && d?.count > 0 ? ' ' + d.count : ''}</button>)}</div>
       {err ? <Err e={err} retry={load} /> : !d ? <Loading /> : d.locked ? <Locked tab={tab} d={d} /> : items.length === 0 ? (
         <Empty icon={tab === 'visitors' ? 'eye' : 'heart'} title={{ got: '还没有新的喜欢', sent: '你还没有喜欢别人', mutual: '还没有互相喜欢的人', visitors: '最近 30 天没有人看过你' }[tab]!}><p>{tab === 'got' || tab === 'visitors' ? '补充照片和自我介绍，会有更多人看到你。' : '去今日推荐看看吧。'}</p><Link className="btn sec" to={tab === 'got' || tab === 'visitors' ? '/me/edit' : '/'}>{tab === 'got' || tab === 'visitors' ? '完善资料' : '看今日推荐'}</Link></Empty>
@@ -28,7 +28,8 @@ export function LikesPage() {
                 {c.isSuper && <span className="vb sp"><Ico n="star" s={13} w={2.2} />超级喜欢</span>}
                 <div className="ov"><b>{c.name} {c.age}</b><div>{c.city}{c.occupation && ' · ' + c.occupation}</div><div style={{ opacity: 0.85 }}>{when(c.at)}</div></div>
               </Link>
-              {tab === 'got' && <div className="two" style={{ marginTop: 6 }}><button className="btn sec s" onClick={() => skip(c.id)}>跳过</button><button className="btn lk2 s" onClick={async () => { if (await like(c)) setDone([...done, c.id]); }}>喜欢</button></div>}
+              {c.note && <div className="noteb" style={{ marginTop: 8 }}>{tab === 'sent' && <span className="xs" style={{ display: 'block', opacity: 0.8 }}>{c.noteStatus === 'pending' ? '附言正在审核' : c.noteStatus === 'rejected' ? '附言没有通过审核，对方看不到' : '你附的话'}</span>}{c.note}</div>}
+              {tab === 'got' && <div className="two" style={{ marginTop: 8 }}><button className="btn sec s" onClick={() => skip(c.id)}>跳过</button><button className="btn lk2 s" onClick={async () => { if (await like(c)) setDone([...done, c.id]); }}>喜欢</button></div>}
             </div>
           ))}
         </div></div>

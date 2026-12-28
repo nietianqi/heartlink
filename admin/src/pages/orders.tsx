@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, img, qs } from '../api';
-import { Ask, can, Confirm, KV, Load, mdhm, Nothing, Page, Pager, Sheet, St, Tabs, useA, useAct, useQ, yen } from '../kit';
+import { Ask, can, Confirm, KV, Load, mdhm, Nothing, Page, Pager, Sheet, St, Stat, Tabs, useA, useAct, useQ, yen } from '../kit';
 
 export const OSTAT: Record<string, [string, 'g' | 'a' | 'r' | '']> = { pending: ['待付款', ''], paid: ['已付款', 'g'], failed: ['扣款失败', 'r'], refunding: ['退款中', 'a'], refunded: ['已退款', ''] };
 const RSTAT: Record<string, [string, 'g' | 'a' | 'r' | '']> = { requested: ['待审批', 'a'], done: ['已退款', 'g'], rejected: ['已驳回', ''], failed: ['退款失败，可重试', 'r'] };
-const KIND: Record<string, string> = { subscribe: '开通', renew: '续费', upgrade: '升级', super: '超级喜欢', mm: '红娘服务' };
+const KIND: Record<string, string> = { subscribe: '开通', renew: '续费', upgrade: '升级', super: '超级喜欢', mm: '红娘服务', single: '单次牵线', event: '线下活动', marry: '成婚费' };
 const day = (n: number) => new Date(Date.now() + 9 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
 
 export function Orders() {
@@ -27,8 +27,8 @@ function List({ me, q, setQ }: any) {
       {can(me, 'finance', 'ops') && <a className="btn sec" style={{ marginLeft: 'auto' }} href={img('/orders/export' + qs({ from, to }))} download>导出 CSV</a>}
     </form>
     <Load f={() => api.get('/orders' + key)} deps={[key]}>{(d, reload) => <>
-      <div className="qs"><div className="q"><div className="l">订单</div><div className="v">{d.total.toLocaleString()}</div></div><div className="q"><div className="l">实收（日元）</div><div className="v">{yen(d.paid - d.refunded)}</div></div><div className="q"><div className="l">付款合计（日元）</div><div className="v">{yen(d.paid)}</div></div><div className="q"><div className="l">退款合计（日元）</div><div className="v">{yen(d.refunded)}</div></div></div>
-      <div className="card p0 tw">{d.items.length ? <table><thead><tr><th>订单号</th><th>会员</th><th>类型</th><th>商品</th><th className="r">金额</th><th>状态</th><th>付款方式</th><th>付款时间</th><th /></tr></thead><tbody>{d.items.map((o: any) => <tr key={o.id}><td className="nw">{o.no}{o.providerPaymentId && <div className="mu">{o.providerPaymentId}</div>}</td><td className="nw">{can(me, 'support', 'ops') ? <Link to={'/members/' + o.userId}>{o.memberNo}</Link> : o.memberNo}</td><td className="nw">{KIND[o.kind]}</td><td>{o.item}</td><td className="r">{yen(o.amount)}{o.refundedAmount > 0 && <div className="mu">已退 {yen(o.refundedAmount)}</div>}</td><td className="nw"><St m={OSTAT} v={o.status} />{o.failure && <div className="mu">{o.failure}</div>}</td><td>{o.methodLabel ?? '—'}</td><td className="nw">{o.paidAt ? mdhm(o.paidAt) : '—'}</td><td className="nw">{o.status === 'paid' && can(me, 'support') && <button className="link" onClick={() => setRefund(o)}>申请退款</button>}</td></tr>)}</tbody></table> : <Nothing>这段时间没有订单</Nothing>}</div>
+      <div className="qs"><Stat l="订单" v={d.total.toLocaleString()} /><Stat l="实收（日元）" v={yen(d.paid - d.refunded)} /><Stat l="付款合计（日元）" v={yen(d.paid)} /><Stat l="退款合计（日元）" v={yen(d.refunded)} /></div>
+      <div className="card p0 tw">{d.items.length ? <table><thead><tr><th>订单号</th><th>会员</th><th>类型</th><th>商品</th><th className="r">金额</th><th>状态</th><th>付款方式</th><th>付款时间</th><th /></tr></thead><tbody>{d.items.map((o: any) => <tr key={o.id}><td className="nw">{o.no}{o.providerPaymentId && <div className="mu">{o.providerPaymentId}</div>}</td><td className="nw">{can(me, 'support', 'ops') ? <Link to={'/members/' + o.userId}>{o.memberNo}</Link> : o.memberNo}</td><td className="nw">{KIND[o.kind] ?? o.kind}</td><td>{o.item}</td><td className="r">{yen(o.amount)}{o.refundedAmount > 0 && <div className="mu">已退 {yen(o.refundedAmount)}</div>}</td><td className="nw"><St m={OSTAT} v={o.status} />{o.failure && <div className="mu">{o.failure}</div>}</td><td>{o.methodLabel ?? '—'}</td><td className="nw">{o.paidAt ? mdhm(o.paidAt) : '—'}</td><td className="nw">{o.status === 'paid' && can(me, 'support') && <button className="link" onClick={() => setRefund(o)}>申请退款</button>}</td></tr>)}</tbody></table> : <Nothing>这段时间没有订单</Nothing>}</div>
       <Pager page={page} total={d.total} onPage={(p) => setQ({ page: p })} />
       {refund && <RefundAsk o={refund} onClose={() => setRefund(null)} done={reload} />}
     </>}</Load>

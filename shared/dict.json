@@ -11,6 +11,8 @@
   "stayPlan": { "long": "打算长期在日", "undecided": "还没决定", "return": "计划回国" },
   "languages": { "mandarin": "普通话", "cantonese": "粤语", "japanese": "日语", "english": "英语", "korean": "韩语", "other": "其他语言" },
   "japanese": { "native": "母语或接近母语", "business": "工作没问题", "daily": "日常会话", "basic": "刚开始学" },
+  "partnerKind": { "visa": "签证和在留", "translate": "翻译和公证", "wedding": "婚礼和婚纱照", "ring": "戒指", "language": "语言课程", "housing": "租房和搬家", "beauty": "形象和拍照", "other": "其他" },
+  "mmKind": { "base": "基础套餐", "trial": "红娘体验", "target": "定向寻偶" },
   "certKind": { "single": "单身证明", "education": "学历证明", "income": "收入证明" },
   "certSingle": { "dokushin": "独身证明书（日本市区町村开具）", "youken": "婚姻要件具备证明或婚姻状况证明（使领馆开具）", "notary": "未婚或未再婚声明的公证书（国内公证处）", "divorce": "离婚证、离婚届受理证明书等（离异、丧偶）", "other": "其他能证明单身的文件" },
   "certEducation": { "diploma": "毕业证书或学位证书", "graduation": "毕业证明书、成绩证明书", "chsi": "学信网学历电子注册备案表", "other": "其他学历证明" },

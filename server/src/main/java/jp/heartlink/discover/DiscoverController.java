@@ -3,6 +3,7 @@ package jp.heartlink.discover;
 import jp.heartlink.auth.Member;
 import jp.heartlink.billing.Plans;
 import jp.heartlink.common.*;
+import jp.heartlink.matchmaker.Singles;
 import jp.heartlink.member.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,9 +23,10 @@ public class DiscoverController {
     private final Cards cards;
     private final Visibility vis;
     private final Storage storage;
+    private final Singles singles;
 
-    public DiscoverController(Db db, AppClock clock, Cfg cfg, Plans plans, RecService recs, LikeService likes, Cards cards, Visibility vis, Storage storage) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.recs = recs; this.likes = likes; this.cards = cards; this.vis = vis; this.storage = storage;
+    public DiscoverController(Db db, AppClock clock, Cfg cfg, Plans plans, RecService recs, LikeService likes, Cards cards, Visibility vis, Storage storage, Singles singles) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.recs = recs; this.likes = likes; this.cards = cards; this.vis = vis; this.storage = storage; this.singles = singles;
     }
 
     @GetMapping("/recs")
@@ -32,9 +34,10 @@ public class DiscoverController {
         me.needBrowse();
         recs.ensure(me.id());
         LocalDate day = clock.appDay();
-        List<Row> all = db.list("select r.target_id,r.kind,r.state,r.likes_you,(select is_super from likes l where l.from_id=r.target_id and l.to_id=r.user_id and l.status='active' and l.expires_at>? limit 1) liked"
+        List<Row> all = db.list("select r.target_id,r.kind,r.state,r.likes_you,(select is_super from likes l where l.from_id=r.target_id and l.to_id=r.user_id and l.status='active' and l.expires_at>? limit 1) liked,"
+            + "(select l.note from likes l where l.from_id=r.target_id and l.to_id=r.user_id and l.status='active' and l.expires_at>? and l.note_status='approved' limit 1) note"
             + " from recs r join users u on u.id=r.target_id where r.user_id=? and r.day=? and (r.state<>'pending' or (u.status='open' and u.paused=0 and u.profile_status='approved'"
-            + " and not exists(select 1 from blocks b where (b.from_id=r.user_id and b.to_id=u.id) or (b.from_id=u.id and b.to_id=r.user_id)))) order by r.rank_no", clock.now(), me.id(), day);
+            + " and not exists(select 1 from blocks b where (b.from_id=r.user_id and b.to_id=u.id) or (b.from_id=u.id and b.to_id=r.user_id)))) order by r.rank_no", clock.now(), clock.now(), me.id(), day);
         List<Row> left = all.stream().filter(r -> r.str("state").equals("pending")).toList();
         // 先看完列表里的前 5 位，前端每次只需要几张卡片
         List<Long> ids = left.stream().limit(5).map(r -> r.lng("targetId")).toList();
@@ -46,6 +49,8 @@ public class DiscoverController {
             c.put("kind", r.str("kind"));
             c.put("likesYou", r.has("liked"));
             c.put("superYou", r.bool("liked"));
+            c.put("note", r.str("note"));
+            if (me.verified()) c.put("single", singles.offer(me, r.lng("targetId")));
             out.add(c);
         }
         Plans.Tier t = plans.of(me.id());
@@ -58,7 +63,7 @@ public class DiscoverController {
 
     private Map<String, Object> answers(long id) { return db.one("select answers from profiles where user_id=?", id).obj("answers"); }
 
-    @PostMapping("/likes") public Object like(Member me, @RequestBody Body b) { return likes.like(me, b.id("to"), b.flag("super")); }
+    @PostMapping("/likes") public Object like(Member me, @RequestBody Body b) { return likes.like(me, b.id("to"), b.flag("super"), b.text("note", "附的话", 60, false)); }
     @PostMapping("/skips") public Object skip(Member me, @RequestBody Body b) { return likes.skip(me, b.id("to")); }
     @PostMapping("/skips/undo") public Object undo(Member me) { return likes.undo(me); }
     @PostMapping("/matches/{id}/seen") public Object seen(Member me, @PathVariable long id) {
@@ -72,11 +77,13 @@ public class DiscoverController {
         vis.needView(me.id(), id);
         Map<String, Object> c = cards.full(id);
         LocalDateTime now = clock.now();
-        Row in = db.one("select is_super from likes where from_id=? and to_id=? and status='active' and expires_at>?", id, me.id(), now);
+        Row in = db.one("select is_super,if(note_status='approved',note,null) note from likes where from_id=? and to_id=? and status='active' and expires_at>?", id, me.id(), now);
         // 免费会员只有在今日推荐里遇到对方时，才显示“喜欢了你”
         boolean show = in != null && (plans.of(me.id()).vip() || db.exists("select 1 from recs where user_id=? and target_id=? and day=?", me.id(), id, clock.appDay()));
         c.put("likesYou", show);
         c.put("superYou", show && in.bool("isSuper"));
+        c.put("note", show ? in.str("note") : null);
+        if (me.verified() && id != me.id()) c.put("single", singles.offer(me, id));
         c.put("liked", db.exists("select 1 from likes where from_id=? and to_id=? and status='active' and expires_at>?", me.id(), id, now));
         Row t = db.one("select t.id from matches m join threads t on t.match_id=m.id where m.a_id=? and m.b_id=? and m.status='active'", Math.min(id, me.id()), Math.max(id, me.id()));
         c.put("threadId", t == null ? null : t.lng("id"));
@@ -97,13 +104,13 @@ public class DiscoverController {
         String visible = " and u.status='open' and u.paused=0 and u.profile_status='approved' and not exists(select 1 from blocks b where (b.from_id=l.from_id and b.to_id=l.to_id) or (b.from_id=l.to_id and b.to_id=l.from_id))";
         switch (tab) {
             case "got" -> {
-                List<Row> l = db.list("select l.from_id id,l.is_super,l.created_at,l.blur_token from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>?" + visible + " order by l.is_super desc, l.created_at desc limit 200", me.id(), now);
+                List<Row> l = db.list("select l.from_id id,l.is_super,if(l.note_status='approved',l.note,null) note,l.created_at,l.blur_token from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>?" + visible + " order by l.is_super desc, l.created_at desc limit 200", me.id(), now);
                 if (vip) return Json.map("locked", false, "count", l.size(), "items", merge(l));
                 // 免费会员只拿到人数和模糊图，资料编号不下发
                 return Json.map("locked", true, "count", l.size(), "items", l.stream().limit(12).map(r -> Json.map("blur", r.str("blurToken"))).toList());
             }
             case "sent" -> {
-                List<Row> l = db.list("select l.to_id id,l.is_super,l.created_at,l.expires_at from likes l join users u on u.id=l.to_id where l.from_id=? and l.status='active' and l.expires_at>?" + visible + " order by l.created_at desc limit 200", me.id(), now);
+                List<Row> l = db.list("select l.to_id id,l.is_super,l.note,l.note_status,l.created_at,l.expires_at from likes l join users u on u.id=l.to_id where l.from_id=? and l.status='active' and l.expires_at>?" + visible + " order by l.created_at desc limit 200", me.id(), now);
                 return Json.map("count", l.size(), "items", merge(l));
             }
             case "mutual" -> {
@@ -128,6 +135,8 @@ public class DiscoverController {
             c.put("isSuper", r.bool("isSuper"));
             c.put("at", r.time("createdAt"));
             c.put("threadId", r.get("threadId"));
+            c.put("note", r.get("note"));
+            c.put("noteStatus", r.get("noteStatus"));
             out.add(c);
         }
         return out;

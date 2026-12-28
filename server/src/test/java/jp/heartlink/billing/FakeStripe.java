@@ -29,7 +29,7 @@ public class FakeStripe extends MockProvider {
         return r;
     }
 
-    @Override public Result subscribe(Card c, String plan, int price, String no) { return reply(no, () -> super.subscribe(c, plan, price, no)); }
+    @Override public Result subscribe(Card c, String plan, int months, int price, String no) { return reply(no, () -> super.subscribe(c, plan, months, price, no)); }
     @Override public Result payOnce(Card c, int amount, String title, String no) {
         if (broken.contains(c.last4())) throw new IllegalStateException("测试：这张卡让程序出错");
         return reply(no, () -> super.payOnce(c, amount, title, no));

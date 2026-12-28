@@ -391,6 +391,7 @@ class AcceptanceTest extends TestBase {
         jobs.runAll();
         assertEquals(0, db.num("select count(*) from users where id=?", a.id));
         assertEquals(0, db.num("select count(*) from messages"));
+        assertEquals(1, db.num("select count(*) from events where name='account_deleted' and user_id is null and props->>'$.found'='true'"), "脱单统计只留次数，不留身份");
         assertFalse(new java.io.File("target/test-data" + FORK + "/photos/" + key + "-full.bin").exists(), "照片文件已删除");
         Http h = web();
         clock.advance(Duration.ofMinutes(2));

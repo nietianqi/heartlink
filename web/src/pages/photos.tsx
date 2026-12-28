@@ -32,7 +32,7 @@ export function PhotoGrid({ photos, onChange }: { photos: Ph[]; onChange: () => 
           </button>
         ))}
         {photos.length < 6 && <label className="slot add" aria-label="添加照片">{b ? <span className="spin" /> : <Ico n="plus" s={28} />}<input ref={input} className="vh" type="file" accept="image/*" multiple disabled={b} onChange={(e) => add(e.target.files)} /></label>}
-        {Array.from({ length: Math.max(0, 5 - photos.length) }, (_, i) => <div key={'e' + i} className="slot" style={{ background: '#F3F6F5' }} />)}
+        {Array.from({ length: Math.max(0, 5 - photos.length) }, (_, i) => <div key={'e' + i} className="slot" style={{ background: '#E6EDEA' }} />)}
       </div>
       <div className="card" style={{ marginTop: 14 }}>
         {[['check', '本人近 1 年内的清晰正脸'], ['check', '可以加生活照，最多 6 张'], ['x', '合照、他人、明星或网图'], ['x', '二维码、LINE ID 等联系方式']].map(([i, t]) => <div key={t} className="sm" style={{ display: 'flex', gap: 8, lineHeight: '26px' }}><span className={i === 'x' ? 'badt' : 'okt'} style={{ display: 'flex', alignItems: 'center' }}><Ico n={i} s={16} w={2.4} /></span><span><span className="vh">{i === 'x' ? '不可以：' : '可以：'}</span>{t}</span></div>)}

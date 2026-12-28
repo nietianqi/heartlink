@@ -45,6 +45,7 @@ public class MemberAdminController {
             todo(l, "待审照片", "/reviews?kind=photo", "select count(*) n, min(created_at) t from reviews where status='pending' and kind='photo'");
             todo(l, "待审资料", "/reviews?kind=profile", "select count(*) n, min(created_at) t from reviews where status='pending' and kind='profile'");
             todo(l, "待审证件", "/reviews?kind=age", "select count(*) n, min(created_at) t from age_checks where status='reviewing'");
+            todo(l, "待审附言", "/reviews?kind=note", "select count(*) n, min(created_at) t from reviews where status='pending' and kind='note'");
             todo(l, "待审证明", "/reviews?kind=cert", "select count(*) n, min(c.created_at) t from certs c join users u on u.id=c.user_id where c.status='reviewing' and u.status='open'");
             todo(l, "待处理举报", "/reports", "select count(*) n, min(created_at) t from reports where status in ('open','working')");
             todo(l, "待复核申诉", "/reports?tab=appeal", "select count(*) n, min(appeal_at) t from reports where status='appealing' and decided_by<>?", s.id());
@@ -53,16 +54,34 @@ public class MemberAdminController {
             todo(l, "待确认的咨询预约", "/mm?tab=consults", "select count(*) n, min(created_at) t from mm_consults where status='booked'");
             todo(l, "待回复的客户消息", "/mm", "select count(*) n, min(needs_reply_since) t from threads where kind='mm' and needs_reply_since is not null and (staff_id=? or ?)", s.id(), s.admin());
             todo(l, "待安排见面", "/mm", "select count(*) n, min(b_replied_at) t from mm_recs where status='arranging' and (staff_id=? or ?)", s.id(), s.admin());
+            todo(l, "单次牵线：待查看", "/singles", "select count(*) n, min(created_at) t from mm_singles where status='requested'");
+            todo(l, "单次牵线：待安排或回访", "/singles", "select count(*) n, min(coalesce(paid_at,replied_at)) t from mm_singles where (status in ('arranging','met') or (status='scheduled' and meet_at<?)) and (staff_id=? or ?)", clock.now(), s.id(), s.admin());
+            todo(l, "定向寻偶：该沟通进展了", "/mm", "select count(*) n, min(coalesce(reported_at,start_at)) t from mm_contracts where report_days>0 and status in ('cooling','serving') and coalesce(reported_at,start_at)<? - interval report_days day and (staff_id=? or ?)", clock.now(), s.id(), s.admin());
             todo(l, "待回访", "/mm", "select count(*) n, min(meet_at) t from mm_recs where (status='met' or (status='scheduled' and meet_at<?)) and (staff_id=? or ?)", clock.now(), s.id(), s.admin());
         }
         if (s.is(Role.SUPPORT)) todo(l, "待回复的客服咨询", "/support", "select count(*) n, min(needs_reply_since) t from threads where kind='support' and needs_reply_since is not null");
         if (s.is(Role.FINANCE, Role.OPS)) todo(l, "待审批退款", "/orders?tab=refunds", "select count(*) n, min(requested_at) t from refunds where status in ('requested','failed')");
         if (s.is(Role.OPS)) {
+            todo(l, "合作方咨询：待转交", "/partners", "select count(*) n, min(created_at) t from partner_leads where status='new'");
             todo(l, "候补会员", "/members?status=waitlist", "select count(*) n, min(waitlisted_at) t from users where status='waitlist'");
             todo(l, "发送失败的通知（24 小时内）", "/metrics", "select count(*) n, min(created_at) t from outbox where sent_at is null and attempts>=5 and created_at>?", clock.now().minusHours(24));
         }
-        return Json.map("todo", l, "today", Json.map("registered", db.num("select count(*) from users where created_at>=?", clock.today().atStartOfDay()), "verified", db.num("select count(*) from users where verified_at>=?", clock.today().atStartOfDay()),
+        return Json.map("todo", l, "soon", soon(s), "today", Json.map("registered", db.num("select count(*) from users where created_at>=?", clock.today().atStartOfDay()), "verified", db.num("select count(*) from users where verified_at>=?", clock.today().atStartOfDay()),
             "matches", db.num("select count(*) from matches where created_at>=?", clock.today().atStartOfDay()), "active", db.num("select count(*) from users where last_active_at>=?", clock.today().atStartOfDay())));
+    }
+
+    /** 接下来 7 天的安排：咨询、见面、活动。红娘只看到自己负责的。 */
+    private List<Row> soon(Staff s) {
+        List<Row> l = new ArrayList<>();
+        LocalDateTime a = clock.now().minusHours(2), z = clock.now().plusDays(7);
+        if (s.is(Role.MATCHMAKER)) {
+            l.addAll(db.list("select '咨询' kind, c.slot_at at, p.nickname name, '/mm?tab=consults' link from mm_consults c join profiles p on p.user_id=c.user_id where c.status='confirmed' and c.slot_at between ? and ? and (c.staff_id=? or ?)", a, z, s.id(), s.admin()));
+            l.addAll(db.list("select '见面' kind, r.meet_at at, concat(p.nickname,' 和 ',q.nickname) name, concat('/mm?c=',r.contract_id) link from mm_recs r join mm_contracts c on c.id=r.contract_id join profiles p on p.user_id=c.user_id join profiles q on q.user_id=r.target_id where r.status='scheduled' and r.meet_at between ? and ? and (r.staff_id=? or ?)", a, z, s.id(), s.admin()));
+            l.addAll(db.list("select '单次牵线见面' kind, g.meet_at at, concat(p.nickname,' 和 ',q.nickname) name, concat('/singles?s=',g.id) link from mm_singles g join profiles p on p.user_id=g.from_id join profiles q on q.user_id=g.to_id where g.status='scheduled' and g.meet_at between ? and ? and (g.staff_id=? or ?)", a, z, s.id(), s.admin()));
+        }
+        if (s.is(Role.OPS)) l.addAll(db.list("select '活动' kind, m.start_at at, m.title name, concat('/meetups/',m.id) link from meetups m where m.status='open' and m.start_at between ? and ?", a, z));
+        l.sort(Comparator.comparing(r -> r.time("at")));
+        return l.subList(0, Math.min(10, l.size()));
     }
 
     // ---------------------------------------------------------------- B04

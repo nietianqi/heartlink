@@ -9,7 +9,7 @@ export { Sheet, Confirm, useBusy, Field, Chips, Switch, Range, Ico, Loading, Emp
 
 export type Me = { id: number; name: string; login: string; role: string; lead: boolean; dev: boolean };
 export const ROLE: Record<string, string> = { reviewer: '审核', matchmaker: '红娘', support: '客服', ops: '运营', finance: '财务', admin: '管理员' };
-type Ctx = { me: Me; toast: (t: string) => void; fail: (e: unknown) => void; todo: number; refreshTodo: () => void };
+type Ctx = { me: Me; toast: (t: string) => void; fail: (e: unknown) => void; refreshTodo: () => void };
 export const AdminCtx = createContext<Ctx>(null as never);
 export const useA = () => useContext(AdminCtx);
 export const can = (me: Me, ...roles: string[]) => me.role === 'admin' || roles.includes(me.role);
@@ -23,7 +23,15 @@ export function useAct(): [boolean, (f: () => Promise<unknown>, ok?: string) => 
 export const Tag = ({ c = '', children }: { c?: '' | 'g' | 'a' | 'r' | 'b' | 'p'; children: ReactNode }) => <span className={'tag ' + c}>{children}</span>;
 export const KV = ({ k, children }: { k: string; children: ReactNode }) => <div className="kv"><b>{k}</b><span>{children ?? '—'}</span></div>;
 export const Card = ({ t, e, children, cls = '' }: { t?: ReactNode; e?: ReactNode; children: ReactNode; cls?: string }) => <section className={'card ' + cls}>{t && <div className="ct"><h3>{t}</h3>{e && <div className="ce">{e}</div>}</div>}{children}</section>;
-export const Page = ({ t, sub, e, children }: { t: ReactNode; sub?: ReactNode; e?: ReactNode; children: ReactNode }) => <><div className="pt"><h1>{t}</h1>{sub && <span className="mu">{sub}</span>}<div className="ce">{e}</div></div>{children}</>;
+export const Page = ({ t, sub, e, children }: { t: ReactNode; sub?: ReactNode; e?: ReactNode; children: ReactNode }) => <><div className="pt"><div className="ph"><h1>{t}</h1>{sub && <div className="mu">{sub}</div>}</div>{e && <div className="ce">{e}</div>}</div>{children}</>;
+/** 一个数字：标题、数值、说明。 */
+export const Stat = ({ l, v, s, red, on, go }: { l: ReactNode; v: ReactNode; s?: ReactNode; red?: boolean; on?: boolean; go?: () => void }) => { const c = 'q' + (red ? ' red' : '') + (on ? ' on' : ''), x = <><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</>; return go ? <button className={c} onClick={go}>{x}</button> : <div className={c}>{x}</div>; };
+/** 人名旁边的小头像。 */
+export const Pic = ({ id, s = 34 }: { id?: number | null; s?: number }) => (id ? <img className="pic" src={'/admin-api/mm/photos/' + id} alt="" loading="lazy" width={s} height={s} style={{ width: s, height: s }} /> : <i className="pic" style={{ width: s, height: s }}><Ico n="me" s={s * .6} /></i>);
+/** 花了多少分钟：选填，用来统计红娘工时。 */
+export const Min = ({ v, on }: { v: string; on: (v: string) => void }) => <div className="fld" style={{ marginTop: 14 }}><label className="lab" htmlFor="min">花了多少分钟<span className="o">选填，用来统计工时</span></label><div className="bar" style={{ margin: 0 }}><input id="min" className="inp n" inputMode="numeric" maxLength={3} value={v} onChange={(e) => on(e.target.value.replace(/\D/g, ''))} />{[10, 30, 60].map((n) => <button key={n} type="button" className="chip" onClick={() => on(String(n))}>{n}</button>)}</div></div>;
+/** 名额用了多少的横条。 */
+export const Meter = ({ v, max }: { v: number; max: number }) => <span className="meter" aria-hidden="true"><i style={{ width: Math.min(100, max ? (v / max) * 100 : 0) + '%' }} /></span>;
 export const Nothing = ({ children }: { children: ReactNode }) => <div className="none">{children}</div>;
 
 export function Tabs({ items, value, onChange }: { items: [string, ReactNode, number?][]; value: string; onChange: (v: string) => void }) {

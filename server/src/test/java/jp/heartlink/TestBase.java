@@ -203,6 +203,8 @@ abstract class TestBase {
         return r == null ? null : crypto.dec(r.str("bodyEnc"));
     }
     void setEmail(Http h) { db.exec("update users set email_enc=?, email_hash=? where id=?", crypto.enc("u" + h.id + "@example.com"), otp.hash("email", "u" + h.id + "@example.com"), h.id); }
+    /** 会员登录不过期，用在跨几个月的测试里。 */
+    void stay() { db.exec("update sessions set expires_at='2099-01-01'"); }
     void days(int n) { clock.advance(Duration.ofDays(n)); }
 
     /** 咨询 → 签约付款，返回合同编号。 */

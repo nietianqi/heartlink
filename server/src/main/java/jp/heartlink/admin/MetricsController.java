@@ -53,6 +53,14 @@ public class MetricsController {
         l.add(m("审核及时率", cfg.i("review.photoHours") + " 小时内完成的资料审核 ÷ 全部资料审核", db.num("select count(*) from reviews r join users u on u.id=r.user_id where r.auto=0 and r.status<>'canceled' and r.decided_at>=? and r.decided_at<=r.created_at + interval ? hour" + g, from, cfg.i("review.photoHours")), db.num("select count(*) from reviews r join users u on u.id=r.user_id where r.auto=0 and r.decided_at>=? and r.status<>'canceled'" + g, from), "≥95%"));
         if (gender.isEmpty()) l.add(m("举报处理及时率", "24 小时内处理完的举报 ÷ 全部举报", db.num("select count(*) from reports where created_at>=? and decided_at<=due_at", from), db.num("select count(*) from reports where created_at>=? and (decided_at is not null or due_at<?)", from, now), "≥95%"));
 
+        if (gender.isEmpty()) {
+            l.add(m("单次牵线成功率", "对方同意见面的 ÷ 已经问过对方并有结果的", db.num("select count(*) from mm_singles where asked_at>=? and replied_at is not null and status<>'declined'", from), db.num("select count(*) from mm_singles where asked_at>=? and status<>'asking' and (replied_at is not null or status='expired')", from), "持续跟踪"));
+            l.add(m("牵线见面后继续的比例", "回访时双方愿意继续的 ÷ 已经回访的（单次牵线和签约客户合计）", db.num("select (select count(*) from mm_singles where closed_at>=? and result='continue')+(select count(*) from mm_recs where meet_at>=? and result='continue')", from, from), db.num("select (select count(*) from mm_singles where closed_at>=? and result is not null)+(select count(*) from mm_recs where meet_at>=? and result is not null)", from, from), "持续跟踪"));
+            l.add(m("体验转签约率", "体验到期后又签了基础套餐或定向寻偶的 ÷ 到期的体验", db.num("select count(*) from mm_contracts t where t.kind='trial' and t.start_at is not null and t.end_at between ? and ? and exists(select 1 from mm_contracts n where n.user_id=t.user_id and n.kind<>'trial' and n.start_at>=t.start_at)", from, now), db.num("select count(*) from mm_contracts t where t.kind='trial' and t.start_at is not null and t.end_at between ? and ?", from, now), "≥30%"));
+            l.add(m("邀请来的认证率", "用邀请码注册的人里，完成认证的比例", db.num("select count(*) from users where created_at>=? and invite_used is not null and verified_at is not null", from), db.num("select count(*) from users where created_at>=? and invite_used is not null", from), "≥60%"));
+            l.add(m("活动到场率", "签到的人 ÷ 报名没有取消的人（已经开始的活动）", db.num("select count(*) from meetup_signups s join meetups e on e.id=s.meetup_id where e.start_at between ? and ? and e.status<>'canceled' and s.status='joined' and s.checked_in_at is not null", from, now), db.num("select count(*) from meetup_signups s join meetups e on e.id=s.meetup_id where e.start_at between ? and ? and e.status<>'canceled' and s.status='joined'", from, now), "持续跟踪"));
+        }
+
         Map<String, Map<String, Object>> daily = new LinkedHashMap<>();
         for (int i = 0; i < days; i++) daily.put(from.toLocalDate().plusDays(i).toString(), Json.map("day", from.toLocalDate().plusDays(i).toString(), "registered", 0L, "verified", 0L, "matches", 0L, "revenue", 0L));
         fill(daily, "registered", "select date(u.created_at) d, count(*) n from users u where u.created_at>=?" + g + " group by d", from);
@@ -61,7 +69,22 @@ public class MetricsController {
         fill(daily, "revenue", "select date(o.paid_at) d, sum(o.amount-o.refunded_amount) n from orders o join users u on u.id=o.user_id where o.paid_at>=?" + g + " group by d", from);
         Row pool = db.one("select sum(gender='m') m, sum(gender='f') f from users where status='open' and verified_at is not null");
         return Json.map("metrics", l, "daily", daily.values(), "pool", Json.map("m", (long) pool.dbl("m"), "f", (long) pool.dbl("f"), "waitlist", db.num("select count(*) from users where status='waitlist'")),
-            "plans", db.list("select plan, count(*) n from subscriptions where status in ('active','grace') group by plan"));
+            "plans", db.list("select plan, count(*) n from subscriptions where status in ('active','grace') group by plan"), "service", gender.isEmpty() ? service(from, now) : null);
+    }
+
+    /** 服务情况：脱单、红娘工时、牵线、邀请、活动。 */
+    private List<Map<String, Object>> service(LocalDateTime from, LocalDateTime now) {
+        LocalDateTime month = clock.today().withDayOfMonth(1).atStartOfDay();
+        long clients = db.num("select count(*) from mm_contracts where status in ('cooling','serving')"), minutes = db.num("select coalesce(sum(l.minutes),0) from mm_logs l join mm_contracts c on c.id=l.contract_id where l.created_at>=? and c.status in ('cooling','serving')", month);
+        long couples = db.num("select count(*) from (select user_id from subscriptions where left_at>=? union select user_id from mm_marriages where created_at>=? and status in ('confirmed','paid') union select id from users where status='pending_delete' and delete_requested_at>=? and json_contains(delete_reasons,'\"found\"')) x", from, from, from)
+            + db.num("select count(*) from events where name='account_deleted' and created_at>=? and props->>'$.found'='true'", from);
+        return List.of(
+            Json.map("name", "脱单人数", "value", couples, "unit", "人", "note", "提前离开退款、成婚确认、注销时选“找到对象了”的合计"),
+            Json.map("name", "红娘客户", "value", clients, "unit", "位", "note", "现在服务中的合同"),
+            Json.map("name", "每位客户工时", "value", clients == 0 ? 0 : Math.round(minutes / 6.0 / clients) / 10.0, "unit", "小时", "note", "这个月的平均，目标不超过 5 小时", "bad", clients > 0 && minutes > 300 * clients),
+            Json.map("name", "单次牵线", "value", db.num("select count(*) from mm_singles where created_at>=?", from), "unit", "次", "note", "其中安排了见面 " + db.num("select count(*) from mm_singles where created_at>=? and meet_at is not null", from) + " 次"),
+            Json.map("name", "邀请来的会员", "value", db.num("select count(*) from users where created_at>=? and invite_used is not null", from), "unit", "人", "note", "其中会员邀请 " + db.num("select count(*) from users where created_at>=? and invited_by is not null", from) + " 人"),
+            Json.map("name", "线下活动", "value", db.num("select count(*) from meetups where start_at between ? and ? and status<>'canceled'", from, now), "unit", "场", "note", "到场 " + db.num("select count(*) from meetup_signups s join meetups e on e.id=s.meetup_id where e.start_at between ? and ? and s.checked_in_at is not null", from, now) + " 人次"));
     }
 
     /** 公开页面的访问和注册：哪些页面、哪些来源带来了会员。只有次数，不含个人信息。 */
@@ -91,6 +114,7 @@ public class MetricsController {
         Map<String, Object> d = metrics(days, gender);
         StringBuilder x = new StringBuilder("\uFEFF指标,定义,分子,分母,比率（%）,目标\r\n");
         for (Object o : (List<?>) d.get("metrics")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", OpsController.csv((String) r.get("name")), OpsController.csv((String) r.get("def")), r.get("num").toString(), r.get("den").toString(), r.get("rate") == null ? "" : r.get("rate").toString(), OpsController.csv((String) r.get("target")))).append("\r\n"); }
+        if (d.get("service") instanceof List<?> sv) { x.append("\r\n项目,数值,单位,说明\r\n"); for (Object o : sv) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", OpsController.csv((String) r.get("name")), r.get("value").toString(), (String) r.get("unit"), OpsController.csv((String) r.get("note")))).append("\r\n"); } }
         x.append("\r\n日期,注册,认证,配对,收入（日元）\r\n");
         for (Object o : (Collection<?>) d.get("daily")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", r.get("day").toString(), r.get("registered").toString(), r.get("verified").toString(), r.get("matches").toString(), r.get("revenue").toString())).append("\r\n"); }
         audit.log(s, "导出指标", null, "days", days);

@@ -1,15 +1,15 @@
 path: /pricing
 type: page
 order: 11
-title: HeartLink 价格：免费会员、VIP、SVIP 和红娘服务
-desc: 免费会员能做什么，VIP 和 SVIP 多了哪些权益，红娘服务一个月多少钱、签多久，怎样取消自动续费和退款。所有价格都含税。
+title: HeartLink 价格：会员、单次牵线、红娘服务和活动
+desc: 免费会员能做什么，VIP 和 SVIP 每月多少钱，买 3 个月、6 个月省多少，请红娘牵线一次和签约各要多少钱，怎样取消和退款。所有价格都含税。
 h1: 价格和权益
 name: 价格
 lead: 注册、配对、聊天都免费。屏蔽、举报、隐藏资料这些安全功能，对所有会员都免费。
 ---
 {{if billing}}{{else}}<p class="note">现在是内测期间，VIP 权益对所有会员免费开放，不用填写付款信息。下面是正式收费后的计划价格。开始收费前会提前通知，不会自动扣款。</p>{{end}}
 <h2>会员对比</h2>
-<div class="tbl"><table>
+<div class="tbl"><table class="cmp">
 <thead><tr><th scope="col">内容</th><th scope="col">免费会员</th><th scope="col">VIP</th><th scope="col">SVIP</th></tr></thead>
 <tbody>
 <tr><th scope="row">每月价格（含税）</th><td>0 日元</td><td>{{price.VIP}} 日元</td><td>{{price.SVIP}} 日元</td></tr>
@@ -23,12 +23,27 @@ lead: 注册、配对、聊天都免费。屏蔽、举报、隐藏资料这些�
 <tr><th scope="row">隐身浏览、已读显示、切换城市</th><td>—</td><td>—</td><td>可以</td></tr>
 </tbody></table></div>
 <p>付费不会让对方必须回应，也不能保证配对。男女价格相同。</p>
-<h2>红娘服务</h2>
+{{if terms}}<h2>3 个月、6 个月会员</h2>
+<div class="tbl"><table class="cmp">
+<thead><tr><th scope="col">一次购买</th><th scope="col">VIP</th><th scope="col">SVIP</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 个月</th><td>{{price.VIP}} 日元</td><td>{{price.SVIP}} 日元</td></tr>
+<tr><th scope="row">3 个月</th><td>{{price.VIP3}} 日元<small>平均每月 {{avg.VIP3}} 日元</small></td><td>{{price.SVIP3}} 日元<small>平均每月 {{avg.SVIP3}} 日元</small></td></tr>
+<tr><th scope="row">6 个月</th><td>{{price.VIP6}} 日元<small>平均每月 {{avg.VIP6}} 日元</small></td><td>{{price.SVIP6}} 日元<small>平均每月 {{avg.SVIP6}} 日元</small></td></tr>
+</tbody></table></div>
+<p>提前找到对象时，可以在“会员管理”里提前离开，还没有开始的月份会退款，{{terms.leaveMonths}} 个月内可以办理一次。</p>
+{{end}}{{if single}}<h2>单次牵线</h2>
+<p>看到想认识的人，又不好意思自己开口，可以请红娘去问一次。对方同意见面后才付款，每次 {{single.price}} 日元（含税）；对方没有同意就不收费。对方临时取消、没有到场，或者没有安排成见面时，全额退款。</p>
+{{end}}<h2>红娘服务</h2>
 <p>基础红娘套餐 {{price.MM}} 日元／月，签约期 {{mm.months}} 个月，合计 {{mmTotal}} 日元（含税）。包含一对一访谈、每月 {{mm.quota}} 次有效推荐、见面安排和回访，以及 VIP 权益。没有入会费，也没有成婚费。第一次咨询免费。详细内容见<a href="/matchmaker">红娘服务</a>。</p>
-<h2>付款、取消和退款</h2>
+{{if trial}}<p>想先试一下，可以选红娘体验：1 个月 {{trial.price}} 日元（含税），{{trial.quota}} 次有效推荐，到期不会自动续费。每人只能用一次。</p>
+{{end}}{{if target}}<p>定向寻偶 {{target.price}} 日元／月，签约期 {{target.months}} 个月（含税）。条件比较具体时，红娘也会在会员以外帮你找人。只有这个套餐有成婚费：成婚后付 {{target.successFee}} 日元（含税），没有成婚就不用付。</p>
+{{end}}{{if meetups}}<h2>线下活动</h2>
+<p>费用写在每场活动的页面，一般每人 {{meetups.price}} 日元（含税），男女同价。开始 {{meetups.cancelDays}} 天前取消，全额退款；主办方取消时也全额退款。</p>
+{{end}}<h2>付款、取消和退款</h2>
 <ul>
 <li>付款方式：信用卡、Apple Pay、Google Pay。</li>
-<li>会员按月自动续费。随时可以在“我的 › 设置 › 会员管理与自动续费”取消，取消后用到当期结束，不再扣款。</li>
+<li>会员按购买的时长自动续费，续费前会提醒。随时可以在“我的 › 设置 › 会员管理与自动续费”取消，取消后用到当期结束，不再扣款。</li>
 <li>数字服务付款后原则上不退款。重复扣款、因系统故障无法使用时全额退款。</li>
 <li>红娘合同从收到合同书面那天起 8 天内可以无条件解约，之后也可以中途解约，按法定上限结算。</li>
 </ul>

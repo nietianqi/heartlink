@@ -13,27 +13,33 @@ export function perks(pub: any, p: 'VIP' | 'SVIP') {
     : ['包含 VIP 的全部权益', `每天 ${q.recs + q.select} 位推荐${q.select ? `，其中 ${q.select} 位精选` : ''}`, '隐身浏览：看别人时不留记录', '聊天显示对方是否已读', '切换城市：提前认识另一个城市的人', `每月 ${q.supers} 次超级喜欢（VIP 为 ${v.supers} 次）`, '在推荐里排在更前面'];
 }
 
+const Perks = ({ l }: { l: string[] }) => <>{l.map((t) => <div key={t} className="perk"><Ico n="check" s={18} w={2.4} />{t}</div>)}</>;
+/** 各种时长的总价。没有打开多月会员时只有 1 个月。 */
+const terms = (pub: any, p: string) => (pub.terms.enabled ? [1, 3, 6] : [1]).map((m) => ({ m, price: pub.prices[m === 1 ? p : p + m] as number })).filter((x) => x.price > 0);
+
 /** V01 会员套餐 */
 export function PlansPage() {
   const { pub, me } = useApp(), [q, setQ] = useSearchParams(), p = (q.get('p') === 'SVIP' || me.plan.tier === 'VIP' && !me.plan.beta && q.get('p') !== 'VIP' ? 'SVIP' : 'VIP') as 'VIP' | 'SVIP';
   useEffect(() => { if (pub.billing.enabled) track('paywall_viewed'); }, []); // eslint-disable-line
-  const cur = me.plan.tier === p && !me.plan.beta, lower = me.plan.tier === 'SVIP' && p === 'VIP' && !me.plan.beta;
+  const l = terms(pub, p), [m, setM] = useState(() => (pub.terms.enabled ? 3 : 1)), sel = l.find((x) => x.m === m) ?? l[0]!;
+  const cur = me.plan.tier === p && !me.plan.beta && !!me.plan.plan, lower = me.plan.tier === 'SVIP' && p === 'VIP' && !me.plan.beta;
   return (
-    <div className="col">
+    <div className="col mid">
       <Head title={pub.billing.enabled ? '开通会员' : '会员权益'} back />
-      <div className="pad">
+      <div className="pad"><div className="halves eq"><div>
         {!pub.billing.enabled && <div className="ban" style={{ marginBottom: 14 }}><Ico n="star" s={18} />内测期间，VIP 权益对所有会员免费开放，不收取费用。开始收费前会提前通知，不会自动扣款。</div>}
         <div className="seg" role="radiogroup" aria-label="会员等级" style={{ marginBottom: 16 }}>{(['VIP', 'SVIP'] as const).map((x) => <button key={x} role="radio" aria-checked={p === x} onClick={() => setQ({ p: x }, { replace: true })}>{x}</button>)}</div>
         {pub.billing.enabled && <div role="radiogroup" aria-label="购买时长">
-          <button className="opt" role="radio" aria-checked="true"><span className="rad" /><span style={{ flex: 1 }}><b style={{ fontSize: 16 }}>1 个月</b><br /><span className="mu">自动续费，可随时取消</span></span><span><b style={{ fontSize: 21, color: 'var(--dark)' }}>{yen(pub.prices[p])}</b><span className="mu"> 日元</span></span></button>
-          <button className="opt" role="radio" aria-checked="false" disabled><span className="rad" /><span style={{ flex: 1 }}><b style={{ fontSize: 16 }}>3 个月</b><br /><span className="mu">价格待定</span></span></button>
+          {l.map((x) => { const off = Math.floor(100 - (x.price / (x.m * pub.prices[p])) * 100); return <button key={x.m} className="opt" role="radio" aria-checked={sel.m === x.m} onClick={() => setM(x.m)}><span className="rad" /><span style={{ flex: 1 }}><b style={{ fontSize: 16 }}>{x.m} 个月</b>{off > 0 && <span className="st a" style={{ marginLeft: 8 }}>省 {off}%</span>}<br /><span className="mu">{x.m === 1 ? '每月自动续费' : `平均每月 ${yen(Math.round(x.price / x.m))} 日元，每 ${x.m} 个月续费`}</span></span><span className="price"><b>{yen(x.price)}</b><span>日元</span></span></button>; })}
+          <p className="mu xs" style={{ margin: '2px 0 14px' }}>随时可以取消续费。{pub.terms.enabled && `续费前 ${pub.terms.remindDays} 天会提醒你；提前找到对象时，还没开始的月份可以退款。`}</p>
         </div>}
-        <div className="card" style={{ margin: '6px 0 12px' }}><h2 style={{ fontSize: 16, marginBottom: 6 }}>{p} 权益</h2>{perks(pub, p).map((t) => <div key={t} style={{ display: 'flex', gap: 9, padding: '4px 0', fontSize: 14 }}><span className="okt" style={{ display: 'flex', marginTop: 2 }}><Ico n="check" s={18} w={2.4} /></span>{t}</div>)}</div>
-        {pub.super.enabled && pub.billing.enabled && <Link className="li card" style={{ marginBottom: 12 }} to="/checkout/SUPER"><span style={{ color: 'var(--super)', display: 'flex' }}><Ico n="star" /></span><span>单独购买超级喜欢<br /><span className="mu xs">{yen(pub.super.price)} 日元／次，{pub.super.validDays} 天内有效</span></span><span className="e"><Ico n="right" s={16} /></span></Link>}
+        </div><div>
+        <div className="card" style={{ marginBottom: 12 }}><h2 style={{ fontSize: 16, marginBottom: 6 }}>{p} 权益</h2><Perks l={perks(pub, p)} /></div>
+        {pub.super.enabled && pub.billing.enabled && <Link className="li list" style={{ marginBottom: 12, border: 0 }} to="/checkout/SUPER"><span style={{ color: 'var(--super)', display: 'flex' }}><Ico n="star" /></span><span>单独购买超级喜欢<br /><span className="mu xs">{yen(pub.super.price)} 日元／次，{pub.super.validDays} 天内有效</span></span><span className="e"><Ico n="right" s={16} /></span></Link>}
         <p className="mu xs">{pub.billing.enabled && '价格含税。'}屏蔽、举报、隐藏资料等安全功能对所有会员免费。付费不会让别人看到你的资料后必须回应，也不能保证配对。</p>
         <p className="xs" style={{ marginTop: 8 }}><Link to="/membership-terms">会员服务条款</Link>　<Link to="/law">特定商取引法表记</Link></p>
-      </div>
-      {pub.billing.enabled && <div className="foot">{cur ? <Link className="btn sec" to="/membership">当前套餐，去会员管理</Link> : lower ? <Link className="btn sec" to="/membership">在会员管理中降级</Link> : <Link className="btn pri" to={'/checkout/' + p}>{me.plan.tier === 'VIP' && p === 'SVIP' && me.plan.autoRenew !== undefined && !me.plan.beta && me.plan.plan === 'VIP' ? '升级到 SVIP' : '继续'}</Link>}</div>}
+      </div></div></div>
+      {pub.billing.enabled && <div className="foot">{cur ? <Link className="btn sec" to="/membership">当前套餐，去会员管理</Link> : lower ? <Link className="btn sec" to="/membership">在会员管理中降级</Link> : <Link className="btn pri" to={`/checkout/${p}?months=${sel.m}`}>{p === 'SVIP' && !me.plan.beta && me.plan.plan === 'VIP' ? '升级到 SVIP' : `继续，${yen(sel.price)} 日元`}</Link>}</div>}
     </div>
   );
 }
@@ -50,9 +56,9 @@ const stripeJs = () => new Promise<any>((ok, no) => {
 
 /** V02 最终确认画面。所有条件直接显示，不折叠。 */
 export function CheckoutPage() {
-  const item = useParams().item!, [sp] = useSearchParams(), contractId = sp.get('contract') ? +sp.get('contract')! : undefined, { pub, me, reload, fail } = useApp(), nav = useNavigate(), loc = useLocation();
-  const [qty, setQty] = useState(1), [agree, setAgree] = useState(false), [b, run] = useBusy(), [done, setDone] = useState<any>(null), [bad, setBad] = useState(''), key = useRef(crypto.randomUUID());
-  const [q, load, err] = useLoad(() => api.post('/checkout/preview', { item, qty: item === 'SUPER' ? qty : undefined, contractId }), [item, qty, contractId]);
+  const item = useParams().item!, [sp] = useSearchParams(), contractId = sp.get('contract') ? +sp.get('contract')! : undefined, ref = sp.get('ref') ? +sp.get('ref')! : undefined, months = ['VIP', 'SVIP'].includes(item) ? +(sp.get('months') ?? 1) : undefined, { pub, me, reload, fail } = useApp(), nav = useNavigate(), loc = useLocation();
+  const [qty, setQty] = useState(1), [agree, setAgree] = useState(false), [b, run] = useBusy(), [done, setDone] = useState<any>(null), [bad, setBad] = useState(''), key = useRef(crypto.randomUUID()), what = { item, qty: item === 'SUPER' ? qty : undefined, contractId, ref, months };
+  const [q, load, err] = useLoad(() => api.post('/checkout/preview', what), [item, qty, contractId, ref, months]);
   const card = async () => {
     try { sessionStorage.setItem('hl_back', loc.pathname + loc.search); const r = await api.post('/card/setup'); r.url.startsWith('/') ? nav(r.url) : location.assign(r.url); } catch (e) { fail(e); }
   };
@@ -82,7 +88,7 @@ export function CheckoutPage() {
   }, [done]); // eslint-disable-line
   const pay = () => run(async () => {
     setBad('');
-    try { await finish(await api.post('/checkout/pay', { item, qty: item === 'SUPER' ? qty : undefined, contractId, amount: q.amount, agree, requestKey: key.current })); }
+    try { await finish(await api.post('/checkout/pay', { ...what, amount: q.amount, agree, requestKey: key.current })); }
     catch (e) {
       const x = e as ApiError;
       if (x.code === 'price_changed') { setAgree(false); await load(); setBad('价格或条件有变化，请重新确认'); } else if (x.code === 'need_card') setBad('请先添加付款方式'); else setBad(x.message);
@@ -90,8 +96,9 @@ export function CheckoutPage() {
     }
   });
   if (done) {
-    const mm = item === 'MM', sup = item === 'SUPER', wait = done.status === 'pending';
-    return <div className="col"><Head title={wait ? '正在确认付款' : '付款成功'} /><Empty icon={wait ? 'clock' : 'check'} tone={wait ? 'a' : ''} title={wait ? '银行正在处理' : mm ? '红娘服务已开始' : sup ? '超级喜欢已到账' : `${done.plan ?? item} 权益已开通`}><p>{wait ? '确认后会通知你，请不要重复付款。' : me.email ? '收据已发送到你绑定的邮箱，也可以在会员管理里查看。' : '收据可以在会员管理里查看。绑定邮箱后，下次会同时发到邮箱。'}</p>{!wait && !mm && !sup && <div className="card" style={{ textAlign: 'left', width: '100%', maxWidth: 360 }}>{perks(pub, item as 'VIP').slice(0, 5).map((t) => <div key={t} className="sm" style={{ display: 'flex', gap: 8, padding: '3px 0', color: 'var(--ink)' }}><Ico n="check" s={18} w={2.4} style={{ color: 'var(--ok)' }} />{t}</div>)}</div>}<Link className="btn pri" to={mm ? '/mm' : '/'} replace>{mm ? '查看红娘服务' : '开始使用'}</Link><Link className="btn txt" to="/membership" replace>会员管理</Link></Empty></div>;
+    const wait = done.status === 'pending', plan = !!months;
+    const [title, to, go] = { MM: ['红娘服务已开始', '/mm', '查看红娘服务'], SUPER: ['超级喜欢已到账', '/', '去推荐里使用'], SINGLE: ['已付款，红娘开始安排见面', '/mm/single/' + ref, '查看进度'], EVENT: ['报名成功', '/events/' + ref, '查看号码和地点'], MARRY: ['成婚费已付', '/mm', '回到红娘服务'] }[item] ?? [`${done.plan ?? item} 权益已开通`, '/', '开始使用'];
+    return <div className="col"><Head title={wait ? '正在确认付款' : '付款成功'} /><Empty icon={wait ? 'clock' : 'check'} tone={wait ? 'a' : ''} title={wait ? '银行正在处理' : title}><p>{wait ? '确认后会通知你，请不要重复付款。' : me.email ? '收据已发送到你绑定的邮箱，也可以在会员管理里查看。' : '收据可以在会员管理里查看。绑定邮箱后，下次会同时发到邮箱。'}</p>{!wait && plan && <div className="card" style={{ textAlign: 'left', width: '100%', maxWidth: 360, color: 'var(--ink)' }}><Perks l={perks(pub, item as 'VIP').slice(0, 5)} /></div>}<Link className="btn pri" to={to} replace>{go}</Link><Link className="btn txt" to="/membership" replace>会员管理</Link></Empty></div>;
   }
   return (
     <div className="col">
@@ -144,34 +151,40 @@ const OST: Record<string, [string, string]> = { paid: ['已付款', 'g'], failed
 
 /** F33 会员管理 */
 export function MembershipPage() {
-  const { pub, me, reload, fail, toast } = useApp(), [d, load, err, set] = useLoad(() => api.get('/membership')), [ask, setAsk] = useState<'' | 'cancel' | 'down'>(''), [rc, setRc] = useState(''), nav = useNavigate();
+  const { pub, me, reload, fail, toast } = useApp(), [d, load, err, set] = useLoad(() => api.get('/membership')), [ask, setAsk] = useState<'' | 'cancel' | 'down' | 'months' | 'leave'>(''), [rc, setRc] = useState(''), nav = useNavigate();
   const act = (p: string, msg: string, b = {}) => async () => { try { set(await api.post('/membership/' + p, b)); await reload(); toast(msg); } catch (e) { fail(e); } setAsk(''); };
   const card = async () => { try { sessionStorage.setItem('hl_back', '/membership'); const r = await api.post('/card/setup'); r.url.startsWith('/') ? nav(r.url) : location.assign(r.url); } catch (e) { fail(e); } };
   if (err) return <div className="col"><Head title="会员管理" back /><Err e={err} retry={load} /></div>;
   if (!d) return <Loading />;
-  const s = d.sub;
+  const s = d.sub, wait = me.plan.giftDays, per = (m: number) => (m > 1 ? `每 ${m} 个月` : '每月'), next = s && (s.nextMonths ?? s.months), l = s ? terms(pub, s.nextPlan ?? s.plan) : [];
   return (
-    <div className="col">
+    <div className="col mid">
       <Head title="会员管理" back />
-      <div className="pad stack">
+      <div className="pad"><div className="halves eq"><div className="stack">
         {me.plan.beta ? <div className="card"><h2>内测会员</h2><p className="mu">内测期间免费使用全部 VIP 权益。开始收费前会通知你，不会自动扣款。</p></div>
-          : !s ? <div className="card"><h2>{me.plan.tier === 'FREE' ? '普通会员' : me.plan.tier + ' 会员'}</h2><p className="mu">{me.plan.tier === 'FREE' ? '没有生效中的订阅。' : me.plan.plan === 'MM' ? '红娘服务期间包含 VIP 权益。' : ''}{me.plan.until && ` 有效期到 ${ymd(me.plan.until)}。`}</p>{me.plan.tier !== 'SVIP' && <Link className="btn pri" style={{ marginTop: 12 }} to="/plans">查看会员套餐</Link>}</div>
+          : !s ? <div className="card"><h2>{me.plan.tier === 'FREE' ? '普通会员' : me.plan.tier + ' 会员'}</h2><p className="mu">{me.plan.tier === 'FREE' ? '没有生效中的订阅。' : me.plan.gift ? '正在使用赠送的 VIP，到期后不会扣款。' : me.plan.plan === 'MM' ? '红娘服务期间包含 VIP 权益。' : ''}{me.plan.until && ` 有效期到 ${ymd(me.plan.until)}。`}</p>{me.plan.tier !== 'SVIP' && <Link className="btn pri" style={{ marginTop: 12 }} to="/plans">查看会员套餐</Link>}</div>
             : <div className="card">
-              <div style={{ display: 'flex', alignItems: 'center' }}><h2>{s.plan} 会员</h2><span className={'st ' + (s.status === 'grace' ? 'd' : s.autoRenew ? 'g' : 'a')} style={{ marginLeft: 'auto' }}>{s.status === 'grace' ? '扣款失败' : s.autoRenew ? '自动续费中' : '已取消续费'}</span></div>
-              <dl><div className="kv"><dt>价格</dt><dd>{yen(s.price)} 日元／月（含税）</dd></div><div className="kv"><dt>当期</dt><dd>{ymd(s.periodStart)} 至 {ymd(s.periodEnd)}</dd></div><div className="kv"><dt>{s.autoRenew ? '下次扣款' : '到期'}</dt><dd>{ymd(s.periodEnd)}{s.autoRenew && s.nextPlan && s.nextPlan !== s.plan ? `，改为 ${s.nextPlan}` : ''}</dd></div></dl>
+              <div style={{ display: 'flex', alignItems: 'center' }}><h2>{s.plan} 会员</h2><span className={'st ' + (s.status === 'grace' ? 'd' : s.autoRenew ? 'g' : 'a')} style={{ marginLeft: 'auto' }}>{s.status === 'grace' ? '扣款失败' : s.autoRenew ? '自动续费中' : s.leftAt ? '已提前离开' : '已取消续费'}</span></div>
+              <dl><div className="kv"><dt>价格</dt><dd>{per(s.months)} {yen(s.price)} 日元（含税）</dd></div><div className="kv"><dt>当期</dt><dd>{ymd(s.periodStart)} 至 {ymd(s.periodEnd)}</dd></div><div className="kv"><dt>{s.autoRenew ? '下次扣款' : '到期'}</dt><dd>{ymd(s.periodEnd)}{s.autoRenew && (s.nextPlan && s.nextPlan !== s.plan || next !== s.months) && <span className="mu xs" style={{ display: 'block' }}>改为 {s.nextPlan ?? s.plan}，{per(next)}续费</span>}</dd></div></dl>
               {s.status === 'grace' && <div className="ban red" style={{ marginTop: 8 }}><Ico n="warn" s={18} /><span>续费扣款没有成功。请在 {ymd(s.graceUntil)} 前更换付款方式，之后权益会停止。</span></div>}
               <div className="stack6" style={{ marginTop: 12 }}>
                 {s.plan === 'VIP' && s.autoRenew && <Link className="btn pri" to="/checkout/SVIP">升级到 SVIP</Link>}
                 {s.plan === 'SVIP' && s.autoRenew && !s.nextPlan && <button className="btn sec" onClick={() => setAsk('down')}>下期降为 VIP</button>}
-                {s.autoRenew ? <button className="btn txt" onClick={() => setAsk('cancel')}>取消自动续费</button> : <button className="btn sec" onClick={act('resume', '已恢复自动续费')}>恢复自动续费</button>}
+                {pub.terms.enabled && s.autoRenew && s.status === 'active' && l.length > 1 && <button className="btn sec" onClick={() => setAsk('months')}>更改续费时长</button>}
+                {s.autoRenew ? <button className="btn txt" onClick={() => setAsk('cancel')}>取消自动续费</button> : !s.leftAt && <button className="btn sec" onClick={act('resume', '已恢复自动续费')}>恢复自动续费</button>}
               </div>
             </div>}
-        {pub.billing.enabled && <button className="li card" onClick={card}><Ico n="lock" style={{ color: 'var(--pri)' }} />付款方式<span className="e">{d.card ? `${d.card.brand ?? d.card.label ?? ''} ${d.card.last4 ? '****' + d.card.last4 : ''}` : '添加'}<Ico n="right" s={16} /></span></button>}
-        <div><div className="sec2">订单和收据</div>{d.orders.length === 0 ? <p className="mu">还没有订单。</p> : <div className="card" style={{ padding: '4px 14px' }}>{d.orders.map((o: any) => { const st = OST[o.status] ?? [o.status, '']; return <div key={o.id} style={{ padding: '10px 0', borderBottom: '1px solid #EEF2F1' }}><div style={{ display: 'flex', gap: 8 }}><b className="sm" style={{ flex: 1 }}>{o.item}</b><b className="sm">{yen(o.amount)} 日元</b></div><div className="mu xs" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{ymd(o.paidAt ?? o.createdAt)}<span className={'st ' + st[1]}>{st[0]}</span>{o.refundedAmount > 0 && <span>已退 {yen(o.refundedAmount)} 日元</span>}{o.paidAt && <button className="link xs" style={{ marginLeft: 'auto', fontSize: 13 }} onClick={() => api.get(`/orders/${o.id}/receipt`).then((r) => setRc(r.text)).catch(fail)}>收据</button>}</div>{o.failure && <div className="badt xs">{o.failure}</div>}</div>; })}</div>}</div>
+        {wait > 0 && !me.plan.beta && <div className="card soft sm">还有 {wait} 天赠送的 VIP，会在现在的会员结束后自动开始。</div>}
+        {d.leave && <div className="card"><h3>已经找到对象了？</h3><p className="mu" style={{ margin: '4px 0 10px' }}>可以提前离开，退回还没开始的月份：{yen(d.leave.refund)} 日元。</p><button className="btn sec s" onClick={() => setAsk('leave')}>提前离开并退款</button></div>}
+        {pub.billing.enabled && <button className="li list" style={{ border: 0 }} onClick={card}><Ico n="lock" style={{ color: 'var(--pri)' }} />付款方式<span className="e">{d.card ? `${d.card.brand ?? d.card.label ?? ''} ${d.card.last4 ? '****' + d.card.last4 : ''}` : '添加'}<Ico n="right" s={16} /></span></button>}
+        </div><div className="stack">
+        <div><div className="sec2" style={{ marginTop: 4 }}>订单和收据</div>{d.orders.length === 0 ? <p className="mu">还没有订单。</p> : <div className="card" style={{ padding: '4px 14px' }}>{d.orders.map((o: any) => { const st = OST[o.status] ?? [o.status, '']; return <div key={o.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--hair)' }}><div style={{ display: 'flex', gap: 8 }}><b className="sm" style={{ flex: 1 }}>{o.item}</b><b className="sm">{yen(o.amount)} 日元</b></div><div className="mu xs" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{ymd(o.paidAt ?? o.createdAt)}<span className={'st ' + st[1]}>{st[0]}</span>{o.refundedAmount > 0 && <span>已退 {yen(o.refundedAmount)} 日元</span>}{o.paidAt && <button className="link xs" style={{ marginLeft: 'auto', fontSize: 13 }} onClick={() => api.get(`/orders/${o.id}/receipt`).then((r) => setRc(r.text)).catch(fail)}>收据</button>}</div>{o.failure && <div className="badt xs">{o.failure}</div>}</div>; })}</div>}</div>
         <p className="mu xs"><Link to="/membership-terms">会员服务条款</Link>　<Link to="/law">特定商取引法表记</Link></p>
-      </div>
+      </div></div></div>
+      {ask === 'months' && <Sheet title="更改续费时长" onClose={() => setAsk('')}><p className="mu" style={{ margin: '4px 0 12px' }}>从下次续费（{ymd(s.periodEnd)}）开始，当期不变。</p>{l.map((x) => <button key={x.m} className="opt" role="radio" aria-checked={next === x.m} disabled={next === x.m} onClick={act('months', '已更改续费时长', { months: x.m })}><span className="rad" /><span style={{ flex: 1 }}><b>{x.m} 个月</b><br /><span className="mu">平均每月 {yen(Math.round(x.price / x.m))} 日元</span></span><span className="price"><b>{yen(x.price)}</b><span>日元</span></span></button>)}</Sheet>}
+      {ask === 'leave' && <Confirm title="提前离开并退款？" text={<><p>你买的是 {d.leave.months} 个月，已经开始第 {d.leave.started} 个月。还没开始的 {d.leave.months - d.leave.started} 个月退回 <b>{yen(d.leave.refund)} 日元</b>。</p><p>权益用到 {ymd(d.leave.until)}，不再续费。你的资料会马上停止展示，以后想回来可以在设置里恢复。{pub.terms.leaveMonths} 个月内只能办理一次。</p></>} yes="确认离开并退款" no="继续使用" onClose={() => setAsk('')} onYes={act('leave', '已办理退款，祝你们幸福', { refund: d.leave.refund })} />}
       {ask === 'cancel' && <Confirm title="取消自动续费？" text={`取消后不再扣款。权益可以用到 ${ymd(s.periodEnd)}，之后变为普通会员，资料和聊天记录都会保留。`} yes="取消自动续费" no="继续使用" onClose={() => setAsk('')} onYes={act('cancel', '已取消自动续费')} />}
-      {ask === 'down' && <Confirm title="下期降为 VIP？" text={`SVIP 权益用到 ${ymd(s.periodEnd)}，之后按 VIP 的价格 ${yen(pub.prices.VIP)} 日元／月续费。`} yes="确认" onClose={() => setAsk('')} onYes={act('downgrade', '下期改为 VIP', { to: 'VIP' })} />}
+      {ask === 'down' && <Confirm title="下期降为 VIP？" text={`SVIP 权益用到 ${ymd(s.periodEnd)}，之后按 VIP 的价格${per(next)} ${yen(pub.prices[next === 1 ? 'VIP' : 'VIP' + next])} 日元续费。`} yes="确认" onClose={() => setAsk('')} onYes={act('downgrade', '下期改为 VIP', { to: 'VIP' })} />}
       {rc && <Sheet title="收据" onClose={() => setRc('')}><pre className="card soft" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, margin: '10px 0 14px' }}>{rc}</pre><div className="two"><button className="btn sec" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rc], { type: 'text/plain' })); a.download = 'HeartLink收据.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>下载</button><button className="btn pri" onClick={() => setRc('')}>关闭</button></div></Sheet>}
     </div>
   );

@@ -110,7 +110,6 @@ class Story {
         db.exec("update reports set no=? where id=?", "RP-%06d".formatted(rid), rid);
 
         matchmaker(ids, now);
-        db.exec("update outbox set sent_at=created_at where sent_at is null"); // 演示会员的邮箱和手机号是虚构的，不真的发送
     }
 
     /** 语言、日语水平、价值观问答。 */
@@ -214,9 +213,9 @@ class Story {
         db.insert("insert into mm_consults(user_id,slot_at,mode,message,status,staff_id,meeting_info,note,created_at,confirmed_at,done_at) values(?,?,'video','工作时间比较自由，希望找到能互相体谅的人。','done',?,'视频会议','希望对方 30–38 岁，愿意长期在日本。',?,?,?)", client, now.minusDays(9), staff, now.minusDays(12), now.minusDays(11), now.minusDays(9));
         db.insert("insert into mm_consults(user_id,slot_at,mode,message,status,created_at) values(?,?,'video','孩子六岁，想先了解一下流程。','booked',?)", ids.get("沐言"), clock.today().plusDays(3).atTime(19, 0), now.minusHours(7));
         db.exec("insert into payment_methods(user_id,provider,customer_id,method_id,brand,last4,updated_at) values(?,'mock','demo','demo','Visa（测试）','4242',?)", client, now);
-        long id = mm.offer(client, staff, cfg.i("mm.months"), cfg.i("prices.MM"), cfg.i("mm.quota"));
+        long id = mm.offer(client, staff, mm.kind("base", null));
         db.exec("update mm_contracts set e_consent_at=?, outline_at=? where id=?", now, now, id);
-        billing.checkout(db.one("select * from users where id=?", client), "MM", 1, id, cfg.i("prices.MM"), "demo-mm");
+        billing.checkout(db.one("select * from users where id=?", client), new Billing.Want("MM", 1, 1, id), cfg.i("prices.MM"), "demo-mm");
         db.exec("update mm_contracts set wishes='性格温和，愿意长期在日本生活；有没有孩子都可以商量。', dealbreakers='不接受吸烟。', interviewed_at=? where id=?", now, id);
         long t = chat.staffThread(client, "mm", staff);
         say(t, "staff", staff, "您好，我是" + name + "。上次聊到您希望对方性格温和，这周我会先从东京和埼玉的会员里看。", now.plusSeconds(1));

@@ -47,7 +47,7 @@ class PartsTest {
             + "\"items\":{\"data\":[{\"id\":\"si_1\",\"current_period_end\":" + JAN10 + ",\"price\":{\"product\":\"prod_1\",\"unit_amount\":2980}}]}}", com.stripe.model.Subscription.class);
     }
     private static final long JAN10 = LocalDateTime.of(2027, 1, 10, 10, 0).atZone(AppClock.JST).toEpochSecond();
-    private static PaymentProvider.Target want(String pm, int price, boolean renew, boolean paused, LocalDateTime end) { return new PaymentProvider.Target("sub_1", pm, "VIP", price, renew, false, paused, end); }
+    private static PaymentProvider.Target want(String pm, int price, boolean renew, boolean paused, LocalDateTime end) { return new PaymentProvider.Target("sub_1", pm, "VIP", 1, price, renew, false, paused, end); }
 
     @Test void Stripe订阅只改不一致的地方() {
         LocalDateTime end = LocalDateTime.of(2027, 1, 10, 10, 0);

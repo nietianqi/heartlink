@@ -164,7 +164,7 @@ public class WebConfig implements WebMvcConfigurer {
     /** 界面语言是日文时，把接口返回里程序写的文字换成日文。会员自己写的内容和要原样传回来的选项值（地名、兴趣）不动，由 App 显示时再查。 */
     @RestControllerAdvice
     static class Translate implements ResponseBodyAdvice<Object> {
-        private static final Set<String> KEEP = Set.of("name", "staff", "staffName", "nickname", "occupation", "bio", "idealNote", "ideal", "hometown", "company", "text", "preview", "pref", "prefs", "openPrefs", "idealPrefs", "travelPref", "city", "tags", "allTags", "fields", "draft", "place");
+        private static final Set<String> KEEP = Set.of("name", "staff", "staffName", "nickname", "occupation", "bio", "idealNote", "ideal", "hometown", "company", "text", "preview", "pref", "prefs", "openPrefs", "idealPrefs", "travelPref", "city", "tags", "allTags", "fields", "draft", "place", "area", "peerName", "partner");
         @Override public boolean supports(MethodParameter p, Class<? extends HttpMessageConverter<?>> c) { return true; }
         @Override public Object beforeBodyWrite(Object b, MethodParameter p, MediaType t, Class<? extends HttpMessageConverter<?>> c, ServerHttpRequest q, ServerHttpResponse s) {
             return Lang.ja() && !(b instanceof byte[]) ? walk(b) : b;

@@ -26,7 +26,11 @@ name: 常见问题
 <section class="qa"><h3>会员多少钱？</h3>{{if billing}}<p>VIP 每月 {{price.VIP}} 日元，SVIP 每月 {{price.SVIP}} 日元，都含税。男女价格相同。权益对比见<a href="/pricing">价格页</a>。</p>{{else}}<p>内测期间全部免费。正式收费后，VIP 计划每月 {{price.VIP}} 日元，SVIP 计划每月 {{price.SVIP}} 日元，都含税。开始收费前会提前通知，不会自动扣款。</p>{{end}}</section>
 <section class="qa"><h3>怎样取消自动续费？</h3><p>在“我的 › 设置 › 会员管理与自动续费”里取消，不用联系客服。取消后可以用到当期结束，不再扣款。</p></section>
 <section class="qa"><h3>红娘服务和会员有什么不同？</h3><p>会员是自己看推荐、自己聊天。红娘服务由红娘访谈、挑人、问对方意愿并安排见面，另外签合同。红娘服务包含 VIP 权益，见<a href="/matchmaker">红娘服务</a>。</p></section>
-<h2>账号</h2>
+{{if terms}}<section class="qa"><h3>买了 6 个月，很快就找到对象了怎么办？</h3><p>在“会员管理与自动续费”里选“提前离开并退款”，还没有开始的月份会退给你，资料同时停止展示。{{terms.leaveMonths}} 个月内可以办理一次。</p></section>
+{{end}}{{if single}}<section class="qa"><h3>请红娘牵线一次，对方不同意也要付钱吗？</h3><p>不用。对方同意见面后才付款。付款后对方取消、没有到场，或者没有安排成见面，都会全额退款；见面时间定好后你自己取消的，不退款。</p></section>
+{{end}}{{if invite}}<section class="qa"><h3>邀请朋友有什么好处？</h3><p>朋友注册时填写你的邀请码，通过资料审核和年龄确认后，你们各得 {{invite.rewardDays}} 天 VIP。请只邀请你认识、住在日本的单身朋友。</p></section>
+{{end}}{{if meetups}}<section class="qa"><h3>线下活动怎么参加？</h3><p>完成年龄确认后，在 App 的“线下活动”里报名。到场签到，活动结束后 {{meetups.pickHours}} 小时内可以选想继续认识的人，双方都选了就能聊天；只有一方选的，不会告诉对方。</p></section>
+{{end}}<h2>账号</h2>
 <section class="qa"><h3>找到对象了，怎样暂停或注销？</h3><p>在“设置”里可以暂停推荐，别人就看不到你，聊天还能继续。注销也在“设置”里申请，7 天内可以撤回，之后资料、照片和聊天都会删除。</p></section>
 <section class="qa"><h3>性别或生日填错了怎么办？</h3><p>这两项提交后不能自己改。年龄确认之前，请在 App 里联系客服更正；年龄确认通过后，出生日期以证件为准，不能再改。</p></section>
 <h2>还没有想好用哪种方式</h2>

@@ -5,6 +5,7 @@ import { useApp, type Full } from '../ctx';
 import { options, words } from '../dict';
 import { photo } from '../format';
 import { canPrompt, install, installed, onInstallable } from '../pwa';
+import { AskSingle } from './more';
 import { Badges, Chips, Confirm, Empty, Err, Field, Head, Ico, Loading, Lock, Range, Sheet, useBusy, useLoad } from '../ui';
 
 /** 需要年龄确认时的引导 */
@@ -80,11 +81,11 @@ export function ProfileBody({ c }: { c: Full }) {
 }
 
 export function useLike() {
-  const { me, setMatch, reload, fail, toast } = useApp(), [sheet, setSheet] = useState<React.ReactNode>(null);
+  const { me, pub, setMatch, reload, fail, toast } = useApp(), [sheet, setSheet] = useState<React.ReactNode>(null);
   const close = () => setSheet(null);
-  const like = useCallback(async (c: { id: number; name: string }, sup = false): Promise<any | null> => {
+  const like = useCallback(async (c: { id: number; name: string }, sup = false, note?: string): Promise<any | null> => {
     try {
-      const r = await api.post('/likes', { to: c.id, super: sup });
+      const r = await api.post('/likes', { to: c.id, super: sup, note });
       if (r.matched) setMatch(r.match); else if (sup) toast('已发送超级喜欢，对方会优先看到你');
       reload().catch(() => {});
       return r;
@@ -97,7 +98,22 @@ export function useLike() {
       return null;
     }
   }, [setMatch, reload, fail, toast]);
-  return { like, sheet, setSheet, verified: me.verified };
+  /** 超级喜欢：还有次数、并且可以附言时，先问要不要附一句话。go 收到附言后再真正发送。 */
+  const askNote = (c: { name: string }, go: (note?: string) => void) => (me.verified && pub.super.note && me.plan.supersLeft > 0 ? setSheet(<NoteSheet name={c.name} left={me.plan.supersLeft} onClose={close} go={(n) => { close(); go(n); }} />) : go());
+  return { like, askNote, sheet, setSheet, verified: me.verified };
+}
+
+function NoteSheet({ name, left, onClose, go }: { name: string; left: number; onClose: () => void; go: (note?: string) => void }) {
+  const [t, setT] = useState('');
+  return (
+    <Sheet title={'超级喜欢' + name} onClose={onClose}>
+      <p className="mu" style={{ margin: '4px 0 12px' }}>对方会优先看到你。可以附一句话，审核后显示给对方；请不要写电话、LINE 等联系方式。</p>
+      <textarea className="inp" aria-label="附一句话" style={{ minHeight: 84 }} maxLength={60} value={t} onChange={(e) => setT(e.target.value)} placeholder="例如：我也喜欢徒步，周末常去高尾山" />
+      <p className="mu xs" style={{ textAlign: 'right', margin: '4px 0 10px' }}>{t.length}/60</p>
+      <button className="btn pri" onClick={() => go(t.trim() || undefined)}><Ico n="star" s={19} />{t.trim() ? '发送超级喜欢和这句话' : '直接发送'}</button>
+      <p className="mu xs c" style={{ marginTop: 8 }}>还有 {left} 次</p>
+    </Sheet>
+  );
 }
 
 /** 安装到主屏幕的提示：第二次打开起显示，关闭后 14 天内不再出现。 */
@@ -112,22 +128,23 @@ function InstallTip() {
 /** H01 今日推荐 */
 export function Home() {
   const { me, toast, fail, reload } = useApp(), nav = useNavigate(), [d, load, err, set] = useLoad(() => api.get('/recs'), [me.stage]);
-  const { like, sheet, setSheet } = useLike(), [i, setI] = useState(0), [out, setOut] = useState<'x' | 'y' | 's' | null>(null), [dx, setDx] = useState(0), [back, setBack] = useState(false);
+  const { like, askNote, sheet, setSheet } = useLike(), [i, setI] = useState(0), [out, setOut] = useState<'x' | 'y' | 's' | null>(null), [dx, setDx] = useState(0), [back, setBack] = useState(false);
   const c: Full | undefined = d?.cards[0], start = useRef<{ x: number; y: number; t: number } | null>(null), busy = useRef(false), moved = useRef(false);
   useEffect(() => { setI(0); setDx(0); setOut(null); if (c) track('rec_viewed'); const n = d?.cards[1]?.photos[0]; if (n) new Image().src = photo(n, 'card'); }, [c?.id]); // eslint-disable-line
 
-  const act = useCallback(async (k: 'x' | 'y' | 's') => {
+  const act = useCallback(async (k: 'x' | 'y' | 's', note?: string) => {
     if (!c || busy.current) return;
     busy.current = true;
     try {
       if (k === 'x') { setOut('x'); await api.post('/skips', { to: c.id }); }
-      else { if (!me.verified) { await like(c, k === 's'); setDx(0); setBack(true); return; } const r = await like(c, k === 's'); if (!r) { setDx(0); setBack(true); return; } setOut(k); }
+      else { if (!me.verified) { await like(c, k === 's'); setDx(0); setBack(true); return; } const r = await like(c, k === 's', note); if (!r) { setDx(0); setBack(true); return; } setOut(k); }
       await new Promise((r) => setTimeout(r, 230));
       set((o: any) => o && { ...o, cards: o.cards.slice(1), left: o.left - 1, canUndo: k === 'x' || o.canUndo });
       if ((d?.cards.length ?? 0) <= 3) await load();
     } catch (e) { setOut(null); setDx(0); if ((e as ApiError).status === 404) { toast('这位会员已不可见'); await load(); } else fail(e); }
     finally { busy.current = false; }
   }, [c, d, like, load, me.verified, set, toast, fail]);
+  const star = () => { if (c && !busy.current) askNote(c, (n) => act('s', n)); };
   const undo = async () => {
     try { await api.post('/skips/undo'); await load(); }
     catch (e) { if ((e as ApiError).code === 'need_vip') setSheet(<PaySheet onClose={() => setSheet(null)} title="找回刚跳过的人" text="这是 VIP 权益，每天可以找回刚刚跳过的那一位。" />); else fail(e); }
@@ -136,7 +153,7 @@ export function Home() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).matches('input,textarea,select') || document.querySelector('.ovl,.mat') || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'ArrowLeft') act('x'); else if (e.key === 'ArrowRight') act('y'); else if (e.key === 'ArrowUp') { e.preventDefault(); act('s'); } else if (e.key === ' ' && !(e.target as HTMLElement).matches('button,a')) { e.preventDefault(); step(1); }
+      if (e.key === 'ArrowLeft') act('x'); else if (e.key === 'ArrowRight') act('y'); else if (e.key === 'ArrowUp') { e.preventDefault(); star(); } else if (e.key === ' ' && !(e.target as HTMLElement).matches('button,a')) { e.preventDefault(); step(1); }
     };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
@@ -153,7 +170,7 @@ export function Home() {
     if (c.photos.length > 1 && py < 0.72 && px < 0.3) step(-1); else if (c.photos.length > 1 && py < 0.72 && px > 0.7) step(1); else nav('/u/' + c.id);
   };
 
-  const head = <Head title="" left={<div className="logo" style={{ whiteSpace: 'nowrap', paddingLeft: 4 }}>今日推荐</div>} right={<>{d && d.total > 0 && <span className="mu xs" style={{ whiteSpace: 'nowrap' }}>剩余 {d.left}/{d.total}</span>}{d?.canUndo && <button className="ib" aria-label="找回刚跳过的人" onClick={undo}><Ico n="undo" /></button>}<Link className="ib" to="/filters" aria-label="筛选"><Ico n="filter" /></Link></>} />;
+  const head = <Head big title="" left={<h1 style={{ whiteSpace: 'nowrap', fontSize: 25, letterSpacing: .3 }}>今日推荐</h1>} right={<>{d && d.total > 0 && <span className="mu xs" style={{ whiteSpace: 'nowrap' }}>剩余 {d.left}/{d.total}</span>}{d?.canUndo && <button className="ib" aria-label="找回刚跳过的人" onClick={undo}><Ico n="undo" /></button>}<Link className="ib" to="/filters" aria-label="筛选"><Ico n="filter" /></Link></>} />;
   const tx = out === 'x' ? 'translateX(-130%) rotate(-14deg)' : out === 'y' ? 'translateX(130%) rotate(14deg)' : out === 's' ? 'translateY(-120%)' : `translateX(${dx}px) rotate(${dx / 26}deg)`;
   return (
     <div className="col wide recpage">
@@ -175,20 +192,22 @@ export function Home() {
                   <div><Badges l={c.badges} white />{c.superYou ? <span className="vb sp"><Ico n="star" s={13} w={2.2} />对你超级喜欢</span> : c.likesYou && <span className="vb o">喜欢了你</span>}{c.values && <span className="vb w"><Ico n="heart" s={13} w={2.2} />合拍度 {c.values.percent}%</span>}{c.kind === 'select' && <span className="vb" style={{ background: 'var(--dark)', color: 'var(--gold)' }}>精选</span>}</div>
                   <div className="nm">{c.name}<small>{c.age}</small></div>
                   <div className="sm">{[[c.pref, c.city].filter(Boolean).join(' '), c.occupation, c.height && c.height + ' cm'].filter(Boolean).join(' · ')}</div>
-                  <div>{c.tags.slice(0, 3).map((t) => <span key={t} className="tagv">{t}</span>)}</div>
+                  {c.note ? <div className="noteb" style={{ marginTop: 6 }}>{c.note}</div> : <div>{c.tags.slice(0, 3).map((t) => <span key={t} className="tagv">{t}</span>)}</div>}
                 </div>
               </article>
             </div>
             <div className="acts">
               <button className="cb x" onClick={() => act('x')} aria-label="跳过"><Ico n="x" s={28} w={2.4} /></button>
-              <button className="cb sup" onClick={() => act('s')} aria-label={`超级喜欢，剩余 ${me.plan.supersLeft} 次`}><Ico n="star" s={24} w={2} /></button>
+              <button className="cb sup" onClick={star} aria-label={`超级喜欢，剩余 ${me.plan.supersLeft} 次`}><Ico n="star" s={24} w={2} /></button>
               <button className="cb lk" onClick={() => act('y')} aria-label="喜欢"><Ico n="heart" s={33} fill="currentColor" /></button>
             </div>
             <p className="mu xs c kb" style={{ display: 'none' }}>键盘：← 跳过　→ 喜欢　↑ 超级喜欢　空格 切换照片</p>
           </div>
           <div className="side" tabIndex={0} aria-label="资料详情">
             <div style={{ display: 'flex', alignItems: 'center' }}><h2 style={{ fontSize: 22 }}>{c.name} <span style={{ fontSize: 17 }}>{c.age}</span></h2><span className="mu xs" style={{ marginLeft: 10 }}>{c.active}</span><button className="ib" style={{ marginLeft: 'auto' }} aria-label="更多操作" onClick={() => setSheet(<SafetyMenu id={c.id} name={c.name} onClose={() => setSheet(null)} onGone={() => { setSheet(null); load(); reload(); }} />)}><Ico n="more" w={2.4} /></button></div>
+            {c.note && <div className="noteb" style={{ margin: '4px 0 10px' }}>{c.name}说：{c.note}</div>}
             <ProfileBody c={c} />
+            <AskSingle c={c} />
           </div>
         </div>
       )}
@@ -222,22 +241,25 @@ export function Gallery({ ids, name, children }: { ids: number[]; name: string; 
 
 /** H02 资料详情 */
 export function MemberPage() {
-  const id = +useParams().id!, nav = useNavigate(), { me, toast, fail } = useApp(), [c, load, err] = useLoad<Full>(() => api.get('/members/' + id), [id]), { like, sheet, setSheet } = useLike(), [b, run] = useBusy();
+  const id = +useParams().id!, nav = useNavigate(), { me, toast, fail } = useApp(), [c, load, err] = useLoad<Full>(() => api.get('/members/' + id), [id]), { like, askNote, sheet, setSheet } = useLike(), [b, run] = useBusy();
   const back = () => (history.state?.idx > 0 ? nav(-1) : nav('/'));
   if (err) return <div className="col"><Head title="" back /><Empty icon="eye" title="这位会员已不可见"><p>{err.message}</p></Empty></div>;
   if (!c) return <Loading />;
   return (
-    <div className="col">
+    <div className="col mid"><div className="mp">
       <Gallery ids={c.photos} name={c.name}><div className="top"><button className="ib" onClick={back} aria-label="返回"><Ico n="back" s={24} /></button>{id !== me.id && <button className="ib" aria-label="更多操作" onClick={() => setSheet(<SafetyMenu id={id} name={c.name} onClose={() => setSheet(null)} onGone={() => { setSheet(null); nav('/', { replace: true }); }} />)}><Ico n="more" w={2.4} /></button>}</div></Gallery>
-      <div className="pad" style={{ paddingBottom: 24 }}>
+      <div className="pad" style={{ paddingBottom: 24 }}><div className="mpb">
         <h1 style={{ fontSize: 23 }}>{c.name} <span style={{ fontSize: 18 }}>{c.age}</span><span className="mu xs" style={{ marginLeft: 10, fontWeight: 400 }}>{c.active}</span></h1>
         <p className="mu" style={{ fontSize: 14 }}>{[[c.pref, c.city].filter(Boolean).join(' '), c.occupation].filter(Boolean).join(' · ')}</p>
         {(c.superYou || c.likesYou) && <span className={'vb ' + (c.superYou ? 'sp' : 'o')} style={{ marginTop: 6 }}>{c.superYou ? '对你超级喜欢' : '喜欢了你'}</span>}
+        {c.note && <div className="noteb" style={{ marginTop: 6 }}>{c.note}</div>}
         <div style={{ marginTop: 8 }}><ProfileBody c={c} /></div>
-      </div>
+        {id !== me.id && <AskSingle c={c} />}
+      </div></div></div>
       {id !== me.id && <div className="foot two">
         {c.threadId ? <Link className="btn pri" to={'/chat/' + c.threadId}>去聊天</Link> : c.liked ? <button className="btn sec" disabled>已喜欢，等待对方回应</button> : <>
           <button className="btn sec" disabled={b} onClick={() => run(async () => { try { await api.post('/skips', { to: id }); back(); } catch (e) { fail(e); } })}>跳过</button>
+          <button className="btn supb" style={{ flex: '0 0 56px' }} disabled={b} aria-label={`超级喜欢，剩余 ${me.plan.supersLeft} 次`} onClick={() => askNote(c, (n) => run(async () => { const r = await like(c, true, n); if (r) { if (r.matched) await load(); else back(); } }))}><Ico n="star" s={22} w={2} /></button>
           <button className="btn lk2 w2" disabled={b} onClick={() => run(async () => { const r = await like(c); if (r) { if (!r.matched) toast('已喜欢' + c.name); if (r.matched) await load(); else back(); } })}><Ico n="heart" fill="currentColor" s={20} />喜欢</button></>}
       </div>}
       {id === me.id && <div className="foot"><Link className="btn sec" to="/me/edit">编辑资料</Link></div>}

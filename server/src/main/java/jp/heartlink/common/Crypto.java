@@ -80,6 +80,7 @@ public class Crypto {
     public static byte[] bytes(int n) { byte[] b = new byte[n]; RND.nextBytes(b); return b; }
     public static String token() { return B64.encodeToString(bytes(32)); }
     public static String hex(int n) { return java.util.HexFormat.of().formatHex(bytes(n)); }
+    public static int random(int below) { return RND.nextInt(below); }
     public static String digits(int n) { StringBuilder b = new StringBuilder(); for (int i = 0; i < n; i++) b.append(RND.nextInt(10)); return b.toString(); }
 
     // ---- 后台账号密码与两步验证

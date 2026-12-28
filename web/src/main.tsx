@@ -6,26 +6,33 @@ import { api } from './api';
 import { Provider, useApp } from './ctx';
 import { inApp, register } from './pwa';
 import { Avatar, Ico } from './ui';
-import { Welcome, Login, Register, Onboarding, WaitlistPage, BannedPage, RestorePage } from './pages/auth';
+import { InvitedPage, Welcome, Login, Register, Onboarding, WaitlistPage, BannedPage, RestorePage } from './pages/auth';
 import { AgePage, ProgressPage } from './pages/verify';
 import { Home, MemberPage, FiltersPage } from './pages/discover';
 import { LikesPage } from './pages/likes';
 import { ChatPage, SupportPage } from './pages/chat';
 import { PlansPage, CheckoutPage, MembershipPage, CardReturn, DevCard } from './pages/pay';
-import { MmPage, MmBook, MmContract, MmRecPage } from './pages/mm';
+import { MmPage, MmBook, MmContract, MmRecPage, MmSingle } from './pages/mm';
+import { EventPage, EventPeople, EventsPage, InvitePage, PartnersPage } from './pages/more';
 import { MePage, EditProfile, SettingsPage, CompaniesPage, BlocksPage, NoticesPage, SafetyPage, AppealPage, DeletePage, InstallPage, ContactPage } from './pages/me';
 import { LegalPage, LEGAL } from './pages/legal';
 import { CertsPage, ValuesPage } from './pages/trust';
 
 const TABS = [['/', 'cards', '推荐'], ['/likes', 'heart', '心动'], ['/chat', 'chat', '消息'], ['/mm', 'mm', '红娘'], ['/me', 'me', '我的']] as const;
 
+/** 不在底部菜单里的页面，算在哪一项下面。 */
+const UNDER: [RegExp, string][] = [[/^\/(certs|values|notices|settings|safety|membership|plans|support|install)/, '/me'], [/^\/(u\/|filters)/, '/']];
+
 function Nav() {
-  const { me } = useApp(), u = me.unread ?? {}, t = me.plan?.tier;
+  const { me, pub } = useApp(), u = me.unread ?? {}, t = me.plan?.tier, here = useLocation().pathname, at = UNDER.find(([r]) => r.test(here))?.[1];
   const n: Record<string, number> = { '/likes': u.likes, '/chat': u.messages, '/mm': u.mm, '/me': u.notices };
+  const more = ([['/events', 'cal', '线下活动', pub.meetups.enabled], ['/invite', 'gift', '邀请朋友', pub.invite.enabled && me.verified], ['/partners', 'shop', '生活服务', pub.partners.enabled]] as [string, string, string, boolean][]).filter((x) => x[3]);
   return (
     <nav className="nav" aria-label="主导航">
       <Link to="/" className="logo">HeartLink</Link>
-      {TABS.map(([to, i, l]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}><Ico n={i} s={23} />{l}{n[to] > 0 && <span className="dot" aria-label={`${n[to]} 条未读`}>{n[to] > 99 ? '99+' : n[to]}</span>}</NavLink>)}
+      {TABS.map(([to, i, l]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive || at === to ? 'on' : '')}><Ico n={i} s={23} />{l}{n[to] > 0 && <span className="dot" aria-label={`${n[to]} 条未读`}>{n[to] > 99 ? '99+' : n[to]}</span>}</NavLink>)}
+      {more.length > 0 && <i className="more" />}
+      {more.map(([to, i, l]) => <NavLink key={to} to={to} className={({ isActive }) => 'sub2' + (isActive ? ' on' : '')}><Ico n={i} s={22} />{l}</NavLink>)}
       {me.plan && <Link to={me.plan.beta || t !== 'FREE' ? '/membership' : '/plans'} className="vipbox"><b>{me.plan.beta ? '内测会员' : t === 'FREE' ? '普通会员' : t + ' 会员'}</b><span className="xs">{me.plan.beta ? '内测期间免费使用全部 VIP 权益' : t === 'FREE' ? '开通 VIP 查看谁喜欢我' : '查看会员权益和到期日'}</span></Link>}
     </nav>
   );
@@ -75,7 +82,7 @@ function Shell() {
   const stage = me.login ? me.stage : 'out';
   const page = (els: React.ReactNode) => <main className="main">{top}<Routes>{legal}{els}</Routes></main>;
 
-  if (stage === 'out') return page(<><Route path="/" element={<Welcome />} /><Route path="/login/:channel" element={<Login />} /><Route path="*" element={<Navigate to="/" replace state={{ next: loc.pathname }} />} /></>);
+  if (stage === 'out') return page(<><Route path="/" element={<Welcome />} /><Route path="/invite/:code" element={<InvitedPage />} /><Route path="/login/:channel" element={<Login />} /><Route path="*" element={<Navigate to="/" replace state={{ next: loc.pathname }} />} /></>);
   if (stage === 'declare') return page(<Route path="*" element={<Register />} />);
   if (stage === 'waitlist') return page(<Route path="*" element={<WaitlistPage />} />);
   if (stage === 'banned' || stage === 'disabled') return page(<Route path="*" element={<BannedPage />} />);
@@ -111,6 +118,13 @@ function Shell() {
           <Route path="/mm/book" element={<MmBook />} />
           <Route path="/mm/rec/:id" element={<MmRecPage />} />
           <Route path="/mm/contract/:id" element={<MmContract />} />
+          <Route path="/mm/single/:id" element={<MmSingle />} />
+          <Route path="/invite" element={<InvitePage />} />
+          <Route path="/invite/:code" element={<Navigate to="/invite" replace />} />
+          <Route path="/events" element={<EventsPage />} />
+          <Route path="/events/:id" element={<EventPage />} />
+          <Route path="/events/:id/people" element={<EventPeople />} />
+          <Route path="/partners" element={<PartnersPage />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/me/edit" element={<EditProfile />} />
           <Route path="/certs" element={<CertsPage />} />

@@ -109,6 +109,77 @@ class LangTest extends TestBase {
         assertEquals(Set.of(), new TreeSet<>(Lang.MISSING));
     }
 
+    private void on(String key, Object... kv) { Map<String, Object> m = new LinkedHashMap<>(cfg.map(key)); m.putAll(Json.map(kv)); cfg.set(key, m, null); }
+
+    @Test void 日文界面走一遍活动_牵线_邀请_合作方_各种合同() {
+        Lang.MISSING.clear();
+        billing(true);
+        for (String k : List.of("meetups", "partners", "trial", "target", "terms", "invite", "single")) on(k, "enabled", true);
+        Http a = member("子墨", "m", 32), b = member("小雨", "f", 29), mm = staff("matchmaker"), ops = staff("ops");
+        for (Http h : List.of(a, b)) { ja(h, "GET", "/api/me").ok(); card(h, "4242"); }
+        // 会员
+        for (int n : List.of(1, 3, 6)) for (String item : List.of("VIP", "SVIP")) assertFalse(ja(a, "POST", "/api/checkout/preview", "item", item, "months", n).ok().toString().contains("日元"));
+        buy(a, "VIP", "months", 3).ok();
+        ja(a, "GET", "/api/membership").ok();
+        ja(a, "POST", "/api/checkout/preview", "item", "SVIP").ok();
+        ja(a, "POST", "/api/membership/months", "months", 1).ok();
+        // 邀请
+        assertEquals(400, ja(web(), "POST", "/api/invites/check", "code", "NOPE99").status());
+        ops.post("/admin-api/gifts", "memberNo", db.one("select member_no from users where id=?", b.id).str("memberNo"), "days", 7, "note", "首发会员赠送");
+        assertFalse(ja(b, "GET", "/api/invite").ok().toString().contains("首发会员赠送"));
+        // 牵线
+        a.get("/api/recs").ok();
+        long s = ja(a, "POST", "/api/mm/singles", "to", b.id).ok().num("id");
+        assertEquals("この会員への確認は、すでに仲人に頼んでいます", ja(a, "POST", "/api/mm/singles", "to", b.id).at("message"));
+        mm.post("/admin-api/singles/" + s + "/ask", "intro", "Hello").ok();
+        assertTrue(ja(b, "GET", "/api/notifications").ok().toString().contains("ある会員からの依頼で"));
+        ja(b, "POST", "/api/mm/singles/" + s + "/reply", "accept", true).ok();
+        assertTrue(ja(a, "POST", "/api/checkout/preview", "item", "SINGLE", "ref", s).ok().toString().contains("小雨さんとのお見合い"));
+        buy(a, "SINGLE", "ref", s).ok();
+        ja(b, "POST", "/api/mm/singles/" + s + "/cancel").ok();
+        // 活动
+        String day = clock.today().plusDays(10).toString();
+        long m = ops.post("/admin-api/meetups", "title", "Tea", "body", "Tea", "pref", "东京都", "area", "上野", "place", "Cafe", "startAt", day + "T14:00", "endAt", day + "T16:00", "closeAt", day + "T10:00", "capM", 1, "capF", 5, "price", 3300).ok().num("id");
+        ops.post("/admin-api/meetups/" + m + "/publish").ok();
+        ja(a, "POST", "/api/meetups/" + m + "/join");
+        assertTrue(ja(a, "POST", "/api/checkout/preview", "item", "EVENT", "ref", m).ok().toString().contains("男女同額"));
+        buy(a, "EVENT", "ref", m).ok();
+        for (String p : List.of("/api/meetups", "/api/meetups/" + m, "/api/meetups/" + m + "/people")) ja(a, "GET", p);
+        ops.post("/admin-api/meetups/" + m + "/cancel", "why", "雨天");
+        // 合作方
+        ja(a, "GET", "/api/partners").ok();
+        ja(a, "POST", "/api/partners/1/leads");
+        // 三种合同
+        for (String kind : List.of("trial", "target", "base")) {
+            Http c = member("书恒", "m", 35);
+            card(c, "4242");
+            db.exec("insert into mm_consults(user_id,slot_at,mode,status,staff_id,created_at,done_at) values(?,?,'video','done',?,?,?)", c.id, clock.now(), mm.id, clock.now(), clock.now());
+            long id = mm.post("/admin-api/mm/contracts", "userId", c.id, "kind", kind, "months", 3).ok().num("id");
+            String doc = ja(c, "GET", "/api/mm/contracts/" + id).ok().toString();
+            assertFalse(doc.contains("日元") || doc.contains("个月"), doc);
+            c.post("/api/mm/contracts/" + id + "/accept", "electronic", true, "outline", true).ok();
+            String t = ja(c, "POST", "/api/checkout/preview", "item", "MM", "contractId", id).ok().toString();
+            assertFalse(t.contains("日元") || t.contains("个月"), t);
+            if (!kind.equals("target")) continue;
+            buy(c, "MM", "contractId", id).ok();
+            mm.post("/admin-api/mm/clients/" + id + "/marriages", "kind", "agreed", "written", true, "on", clock.today().toString(), "partner", "Lin").ok();
+            long w = ja(c, "GET", "/api/mm").ok().num("marriage.id");
+            ja(c, "POST", "/api/mm/marriages/" + w, "yes", true).ok();
+            t = ja(c, "POST", "/api/checkout/preview", "item", "MARRY", "ref", w).ok().toString();
+            assertTrue(t.contains("成婚料") && !t.contains("日元"), t);
+        }
+        for (Http h : List.of(a, b)) assertFalse(ja(h, "GET", "/api/notifications").ok().toString().matches("(?s).*[们这给请还没].*"), "通知都是日文");
+        Lang.MISSING.remove("雨天"); // 运营写的
+        assertEquals(Set.of(), new TreeSet<>(Lang.MISSING));
+    }
+
+    /** 每一种通知都有日文。 */
+    @Test void 通知模板都有日文() {
+        Lang.MISSING.clear();
+        jp.heartlink.notify.Notifier.templates().forEach(Lang::ja);
+        assertEquals(Set.of(), new TreeSet<>(Lang.MISSING));
+    }
+
     /** 词典本身：占位符两边一致，没有空的。 */
     @Test void 日文词典的占位符和中文一致() {
         for (String f : List.of("/ja.json", "/ja-server.json")) {

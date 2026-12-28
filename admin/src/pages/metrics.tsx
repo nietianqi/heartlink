@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, img, qs } from '../api';
-import { Chips, Load, Page, Tag, useQ, yen } from '../kit';
+import { Chips, Load, Page, Stat, Tag, useQ, yen } from '../kit';
 
 const SERIES: [string, string, string][] = [['registered', '注册人数', '人'], ['verified', '完成认证人数', '人'], ['matches', '配对数', '对'], ['revenue', '收入（扣除退款）', '日元']];
 const COLOR = '#257DE0';
@@ -53,10 +53,11 @@ export function Metrics() {
 function Body({ d, by, gender, table, setT }: any) {
   const data = useMemo(() => group(d.daily, by), [d, by]), r = d.pool.f ? d.pool.m / d.pool.f : null;
   return <>
-    <div className="qs">{[['认证会员', d.pool.m + d.pool.f, `男 ${d.pool.m}，女 ${d.pool.f}`], ['男女比例', r == null ? '—' : r.toFixed(2) + ' : 1', '认证会员'], ['候补会员', d.pool.waitlist, '等待名额'], ['付费会员', d.plans.reduce((a: number, p: any) => a + p.n, 0), d.plans.map((p: any) => `${p.plan === 'MM' ? '红娘' : p.plan} ${p.n}`).join('，') || '还没有']].map(([l, v, s]) => <div className="q" key={l as string}><div className="l">{l}</div><div className="v">{v}</div><div className="s">{s}</div></div>)}</div>
+    <div className="qs">{[['认证会员', d.pool.m + d.pool.f, `男 ${d.pool.m}，女 ${d.pool.f}`], ['男女比例', r == null ? '—' : r.toFixed(2) + ' : 1', '认证会员'], ['候补会员', d.pool.waitlist, '等待名额'], ['付费会员', d.plans.reduce((a: number, p: any) => a + p.n, 0), d.plans.map((p: any) => `${p.plan === 'MM' ? '红娘' : p.plan} ${p.n}`).join('，') || '还没有']].map(([l, v, s]) => <Stat key={l as string} l={l} v={v} s={s} />)}</div>
     <div className="ct" style={{ marginTop: 18 }}><h2>变化趋势</h2>{gender && <span className="mu">配对数不分性别</span>}<div className="ce"><button className="link" onClick={() => setT(!table)}>{table ? '看图表' : '看表格'}</button></div></div>
     {table ? <div className="card p0 tw"><table><thead><tr><th>{by === 'month' ? '月份' : '日期'}</th>{SERIES.map((s) => <th className="r" key={s[0]}>{s[1]}</th>)}</tr></thead><tbody>{[...data].reverse().map((p) => <tr key={p.k}><td className="nw">{p.name}</td>{SERIES.map((s) => <td className="r" key={s[0]}>{yen(p.v[s[0]])}</td>)}</tr>)}</tbody></table></div>
       : <div className="charts">{SERIES.map(([k, t, u]) => <Columns key={k} data={data} k={k} title={t} unit={u} />)}</div>}
+    {d.service && <><h2 style={{ margin: '20px 0 10px' }}>服务情况</h2><div className="qs">{d.service.map((x: any) => <Stat key={x.name} l={x.name} v={<>{x.value.toLocaleString()} <span className="mu">{x.unit}</span></>} s={x.note} red={x.bad} />)}</div></>}
     <h2 style={{ margin: '20px 0 8px' }}>指标</h2>
     <div className="card p0 tw"><table><thead><tr><th>指标</th><th>怎么算</th><th className="r">分子 / 分母</th><th className="r">比率</th><th>目标</th><th>状态</th></tr></thead><tbody>{d.metrics.map((m: any) => <tr key={m.name}><td className="nw b">{m.name}</td><td className="mu">{m.def}</td><td className="r">{m.num.toLocaleString()} / {m.den.toLocaleString()}</td><td className="r b">{m.rate == null ? '—' : m.rate + '%'}</td><td className="nw">{m.target}</td><td className="nw"><State m={m} /></td></tr>)}</tbody></table></div>
     <p className="mu">人数少时比率波动大，先看分子和分母。</p>

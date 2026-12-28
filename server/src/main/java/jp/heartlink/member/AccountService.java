@@ -72,6 +72,9 @@ public class AccountService {
                 // 同一手机号、邮箱 30 天内不能再注册，防止刷新免费额度
                 for (String k : new String[]{"phone", "email"}) if (u.has(k + "Hash")) db.exec("insert into blocklist(kind,hash,reason,until_at,created_at) values(?,?,'deleted',?,?)", k, u.str(k + "Hash"), now.plusDays(30), now);
                 db.exec("update reports set reporter_id=null where reporter_id=?", id);
+                // 只留一条不带身份的统计：是不是因为找到对象离开。已经按“提前离开”统计过的不重复算
+                boolean found = !db.exists("select 1 from subscriptions where user_id=? and left_at is not null", id) && (u.strings("deleteReasons").contains("found") || db.exists("select 1 from mm_marriages where user_id=? and status in ('confirmed','paid')", id));
+                db.exec("insert into events(name,user_id,gender,props,created_at) values('account_deleted',null,?,?,?)", u.str("gender"), Json.str(Json.map("found", found)), now);
                 db.exec("delete from threads where user_id=? or match_id in (select id from matches where a_id=? or b_id=?)", id, id, id);
                 db.exec("delete from users where id=?", id); // 其余表随外键一起删除
             });
