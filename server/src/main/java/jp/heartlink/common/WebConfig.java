@@ -8,6 +8,7 @@ import jp.heartlink.site.Site;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.catalina.connector.Connector;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.*;
@@ -49,11 +50,12 @@ public class WebConfig implements WebMvcConfigurer {
     @Bean static JacksonModule hlTime() { return Json.module(); }
 
     /** 管理后台走单独端口，对外可以绑定不同域名或只对公司网络开放。 */
-    @Bean static WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminPort(AppProps p) {
+    @Bean static WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminPort(AppProps p, @Value("${server.address:}") String address) {
         return f -> {
             if (p.adminPort() <= 0) return;
             Connector c = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
             c.setPort(p.adminPort());
+            if (!address.isEmpty()) c.setProperty("address", address); // 和会员端口监听同一个地址
             f.addAdditionalConnectors(c);
         };
     }

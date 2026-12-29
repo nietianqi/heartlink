@@ -84,6 +84,17 @@ public class Notifier {
         TPL.put("date_off", t("见面取消了", "{name}取消了 {time} 的见面。", "ipe", "match"));
         TPL.put("date_end", t("见面取消了", "原定 {time} 的见面已取消，请不要前往。", "ipe", "match"));
         TPL.put("date_remind", t("明天见面", "明天 {time} 和{name}见面，地点：{place}。出门前把行程告诉朋友。", "ip", "match"));
+        TPL.put("steady_ask", t("想和你确定交往", "{name}想和你确定认真交往。请在聊天里回复，不着急。", "ip", "match"));
+        TPL.put("steady_yes", t("你们确定交往了", "{name}同意了，你们开始认真交往。双方都不再出现在推荐里。", "ip", "match"));
+        TPL.put("steady_wait", t("对方想再了解一下", "{name}想再多了解一段时间。可以继续聊天和见面。", "ip", "match"));
+        TPL.put("steady_check", t("最近还顺利吗", "你和{name}认真交往 {days} 天了。有好消息欢迎告诉我们；不合适时，也可以随时恢复推荐。", "ip", "match"));
+        TPL.put("steady_end", t("交往状态已结束", "你的交往状态已经结束，资料重新开始展示，今日推荐也恢复了。", "ip", "match"));
+        TPL.put("steady_gone", t("对方已注销账号", "和你认真交往的会员已经注销账号。你的资料保持暂停展示，想重新认识人时，可以在“设置”里恢复。", "ip", "account"));
+        TPL.put("story_ask", t("请看看你们的故事", "{name}写了你们的故事，想公开在 HeartLink 的网站上。你同意以后才会公开。", "ip", "account"));
+        TPL.put("story_no", t("故事没有公开", "{name}暂时不想公开这篇故事，内容没有显示给别人。", "ip", "account"));
+        TPL.put("story_ok", t("你们的故事已公开", "谢谢你们愿意分享。想撤下时，随时可以在“我们的故事”里操作。", "ip", "account"));
+        TPL.put("story_reject", t("故事需要修改", "还不能公开：{reason}。修改后可以重新提交。", "ip", "account"));
+        TPL.put("story_off", t("故事已撤下", "你们的故事已经从公开页面撤下。", "ip", "account"));
         TPL.put("date_after", t("见面怎么样", "昨天和{name}的见面怎么样？告诉我们，只有你自己能看到。", "ip", "match"));
     }
 
@@ -110,12 +121,12 @@ public class Notifier {
         String tpl = body;
         body = text != null ? text : Lang.fill("zh", tpl, v); // 站内通知存中文，看的时候再按界面语言翻译
         LocalDateTime now = clock.now();
+        Row u = db.one("select email_enc, settings, lang from users where id=?", userId);
+        if (u == null) return; // 账号已经删除，例如注销以后才批准的退款
         if (t.inApp) {
             db.exec("insert into notifications(user_id,type,title,body,link,created_at) values(?,?,?,?,?,?)", userId, type, title, body, link, now);
             realtime.to(userId, Json.map("t", "notice", "type", type));
         }
-        Row u = db.one("select email_enc, settings, lang from users where id=?", userId);
-        if (u == null) return;
         if ("ja".equals(u.str("lang"))) { title = Lang.ja(title); if (text == null) body = Lang.fill("ja", tpl, v); }
         if (t.push && pushOn(u.obj("settings"), t.group) && db.exists("select 1 from push_subs where user_id=?", userId))
             queue("push", userId, null, type, title, body, link, t.night ? now : afterQuiet(now));

@@ -96,7 +96,7 @@ public class OpsController {
     private static final Set<String> PRICES = Set.of("super.price", "single.price", "trial.price", "target.price", "target.successFee", "meetups.price");
     private static final Map<String, int[]> RANGES = Map.ofEntries(Map.entry("terms.remindDays", new int[]{1, 30}), Map.entry("terms.leaveMonths", new int[]{1, 60}), Map.entry("invite.rewardDays", new int[]{0, 90}), Map.entry("invite.perMember", new int[]{0, 1000}),
         Map.entry("single.replyDays", new int[]{1, 14}), Map.entry("single.payDays", new int[]{1, 14}), Map.entry("single.openMax", new int[]{1, 20}), Map.entry("trial.quota", new int[]{1, 20}), Map.entry("target.months", new int[]{1, 12}), Map.entry("target.quota", new int[]{1, 50}),
-        Map.entry("target.refundDays", new int[]{0, 365}), Map.entry("target.payDays", new int[]{1, 90}), Map.entry("target.reportDays", new int[]{1, 60}), Map.entry("meetups.pickHours", new int[]{1, 336}), Map.entry("meetups.pickMax", new int[]{1, 50}), Map.entry("mm.maxClients", new int[]{1, 200}));
+        Map.entry("target.refundDays", new int[]{0, 365}), Map.entry("target.payDays", new int[]{1, 90}), Map.entry("target.reportDays", new int[]{1, 60}), Map.entry("meetups.pickHours", new int[]{1, 336}), Map.entry("meetups.pickMax", new int[]{1, 50}), Map.entry("mm.maxClients", new int[]{1, 200}), Map.entry("steady.checkDays", new int[]{7, 365}), Map.entry("stories.minDays", new int[]{0, 365}));
 
     /** 类型必须和默认值一致；数字不能为负（-1 表示不限的额度除外）；正则必须能编译。 */
     private void validate(String path, Object def, Object v) {

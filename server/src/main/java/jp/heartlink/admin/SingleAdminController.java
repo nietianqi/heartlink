@@ -53,7 +53,7 @@ public class SingleAdminController {
     private Map<String, Object> side(long uid) {
         Row u = db.one("select u.status,u.paused,u.verified_at,wx.id contract from users u left join mm_contracts wx on wx.user_id=u.id and wx.status in ('cooling','serving','paused') where u.id=? limit 1", uid);
         Row t = db.one("select id from threads where user_id=? and kind='mm'", uid);
-        return Json.map("card", cards.full(uid), "open", u.str("status").equals("open") && u.has("verifiedAt"), "paused", u.bool("paused"), "client", u.has("contract"), "threadId", t == null ? null : t.lng("id"),
+        return Json.map("card", cards.full(uid, uid), "open", u.str("status").equals("open") && u.has("verifiedAt"), "paused", u.bool("paused"), "client", u.has("contract"), "threadId", t == null ? null : t.lng("id"),
             "asked", db.num("select count(*) from mm_singles where to_id=? and asked_at>?", uid, clock.now().minusDays(30)));
     }
 

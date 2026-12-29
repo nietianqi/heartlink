@@ -17,11 +17,12 @@ import { EventPage, EventPeople, EventsPage, InvitePage, PartnersPage } from './
 import { MePage, EditProfile, SettingsPage, CompaniesPage, BlocksPage, NoticesPage, SafetyPage, AppealPage, DeletePage, InstallPage, ContactPage } from './pages/me';
 import { LegalPage, LEGAL } from './pages/legal';
 import { CertsPage, ValuesPage } from './pages/trust';
+import { StoryPage } from './pages/steady';
 
 const TABS = [['/', 'cards', '推荐'], ['/likes', 'heart', '心动'], ['/chat', 'chat', '消息'], ['/mm', 'mm', '红娘'], ['/me', 'me', '我的']] as const;
 
 /** 不在底部菜单里的页面，算在哪一项下面。 */
-const UNDER: [RegExp, string][] = [[/^\/(certs|values|notices|settings|safety|membership|plans|support|install)/, '/me'], [/^\/(u\/|filters)/, '/']];
+const UNDER: [RegExp, string][] = [[/^\/(certs|values|story|notices|settings|safety|membership|plans|support|install)/, '/me'], [/^\/(u\/|filters)/, '/']];
 
 function Nav() {
   const { me, pub } = useApp(), u = me.unread ?? {}, t = me.plan?.tier, here = useLocation().pathname, at = UNDER.find(([r]) => r.test(here))?.[1];
@@ -129,6 +130,7 @@ function Shell() {
           <Route path="/me/edit" element={<EditProfile />} />
           <Route path="/certs" element={<CertsPage />} />
           <Route path="/values" element={<ValuesPage />} />
+          <Route path="/story" element={<StoryPage />} />
           <Route path="/notices" element={<NoticesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/companies" element={<CompaniesPage />} />

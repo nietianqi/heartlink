@@ -53,7 +53,14 @@ lead: 中国語で交流する在日中国人・華人のための婚活サー�
 </div>
 </div></section>
 
-<section class="sec"><div class="wrap">
+{{if stories}}<section class="sec"><div class="wrap">
+<h2>ここで出会ったお二人の話</h2>
+<p class="sub">会員本人が書き、お二人の同意があるものだけを掲載しています。</p>
+{{block stories 2}}
+<p style="margin-top:20px"><a href="/ja/stories">体験談をすべて見る</a></p>
+</div></section>
+
+{{end}}<section class="sec"><div class="wrap">
 <h2>日本で結婚するときに知っておきたいこと</h2>
 <p class="sub">公的機関の資料をもとに書き、出典と確認日を記載しています。</p>
 {{block pick questions-before-marriage single-certificate-japan marriage-registration-japan}}

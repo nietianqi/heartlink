@@ -29,7 +29,7 @@ public class RecService {
         long id = me.lng("id");
         int myAge = AppClock.age(me.date("birthDate"), clock.today());
         List<String> open = cfg.strings("openPrefs");
-        s.append(" where u.id<>? and u.gender<>? and u.status='open' and u.profile_status='approved' and u.verified_at is not null and u.paused=0");
+        s.append(" where u.id<>? and u.gender<>? and u.status='open' and u.profile_status='approved' and u.verified_at is not null and u.paused=0 and u.steady_match_id is null");
         a.add(id); a.add(me.str("gender"));
         s.append(" and (u.restrict_level=0 or u.restrict_until<=?)"); a.add(now);
         s.append(" and u.pref in (").append(open.isEmpty() ? "''" : String.join(",", Collections.nCopies(open.size(), "?"))).append(")"); a.addAll(open);
@@ -49,7 +49,7 @@ public class RecService {
     /** 每天 5:00 批量生成；会员打开推荐页时如果还没有也会立即生成。 */
     public int generateAll() {
         int n = 0;
-        for (long id : db.ids("select id from users where status='open' and profile_status='approved' and verified_at is not null and last_active_at>? order by id", clock.now().minusDays(30))) {
+        for (long id : db.ids("select id from users where status='open' and profile_status='approved' and verified_at is not null and steady_match_id is null and last_active_at>? order by id", clock.now().minusDays(30))) {
             try { ensure(id); n++; }
             catch (RuntimeException e) { LoggerFactory.getLogger(RecService.class).error("生成推荐失败 user#{}", id, e); }
         }
@@ -62,7 +62,7 @@ public class RecService {
         db.run(() -> {
             // 只锁资料行：写入 recs 时要用到对方的 users 行，锁自己的 users 行会和同时在生成推荐的对方互相等待
             Row me = db.one(ME + " for update of p", userId);
-            if (me == null || !me.str("profileStatus").equals("approved") || !me.str("status").equals("open")) return;
+            if (me == null || !me.str("profileStatus").equals("approved") || !me.str("status").equals("open") || me.has("steadyMatchId")) return;
             Plans.Tier t = plans.of(userId);
             LocalDate day = clock.appDay();
             Row have = db.one("select sum(kind='daily') d, sum(kind='select') s, coalesce(max(rank_no),0) r from recs where user_id=? and day=?", userId, day);

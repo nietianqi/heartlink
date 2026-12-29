@@ -11,6 +11,7 @@ import { Singles } from './pages/singles';
 import { Invites } from './pages/invites';
 import { Meetup, Meetups } from './pages/meetups';
 import { Partners } from './pages/partners';
+import { Stories } from './pages/stories';
 import { Support } from './pages/support';
 import { Orders } from './pages/orders';
 import { Config } from './pages/config';
@@ -39,6 +40,7 @@ const MENU: [string, Item[]][] = [
     { to: '/invites', l: '邀请与赠送', i: 'gift', r: ['ops'] },
     { to: '/meetups', l: '线下活动', i: 'cal', r: ['ops'] },
     { to: '/partners', l: '合作方', i: 'shop', r: ['ops'], todo: starts('/partners') },
+    { to: '/stories', l: '幸福故事', i: 'edit', r: ['ops'], todo: starts('/stories') },
     { to: '/config', l: '内容与配置', i: 'gear', r: ['ops'] },
   ]],
   ['财务与数据', [
@@ -110,7 +112,7 @@ const PAGES: [string, string[], React.ReactNode][] = [
   ['/reports', ['reviewer'], <Reports />], ['/reports/:id', ['reviewer'], <Report />],
   ['/members', ['reviewer', 'support', 'ops'], <Members />], ['/members/:id', ['reviewer', 'support', 'ops'], <MemberDetail />],
   ['/mm', ['matchmaker'], <Mm />], ['/singles', ['matchmaker'], <Singles />], ['/support', ['support'], <Support />],
-  ['/invites', ['ops'], <Invites />], ['/meetups', ['ops'], <Meetups />], ['/meetups/:id', ['ops'], <Meetup />], ['/partners', ['ops'], <Partners />],
+  ['/invites', ['ops'], <Invites />], ['/meetups', ['ops'], <Meetups />], ['/meetups/:id', ['ops'], <Meetup />], ['/partners', ['ops'], <Partners />], ['/stories', ['ops'], <Stories />],
   ['/orders', ['support', 'finance', 'ops'], <Orders />], ['/config', ['ops'], <Config />], ['/metrics', ['ops', 'finance'], <Metrics />], ['/staff', [], <Staff />],
 ];
 

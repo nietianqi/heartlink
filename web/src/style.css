@@ -259,3 +259,6 @@ html:lang(ja) :is(h1,h2,h3,dt,.btn,.quick,.grid4,.st,.nums){word-break:auto-phra
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .pcnav .nav{display:none}
 @media (min-width:1024px){.pcnav .nav{display:flex}}
+.meet.on{background:var(--light);color:var(--dark);font-weight:600}
+.dots2{margin:8px 0 14px;padding-left:1.25em;font-size:14px;line-height:1.75;color:var(--ink2)}.dots2 li{margin:3px 0}
+.lockp{display:flex;align-items:center;gap:6px;margin:4px 0 10px}

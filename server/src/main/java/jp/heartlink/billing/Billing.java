@@ -79,6 +79,7 @@ public class Billing {
                 if (item.equals("VIP") && db.exists("select 1 from subscriptions where user_id=? and plan='MM' and status in ('active','grace')", userId)) throw ApiException.conflict("你的红娘服务已包含 VIP 权益，不用另外购买");
                 if (sub != null) {
                     if (sub.str("status").equals("grace")) throw ApiException.conflict("上一次续费没有扣款成功，请先更新付款方式");
+                    if (sub.has("leftAt")) throw left(sub);
                     if (sub.str("plan").equals("SVIP") || sub.str("plan").equals(item)) throw ApiException.conflict(sub.bool("autoRenew") ? "你已经是 " + sub.str("plan") + " 会员了" : "你的 " + sub.str("plan") + " 还没到期，可以在会员管理中恢复自动续费");
                     int sm = sub.i("months"), price = price(item, sm); // 升级时保持原来的月数
                     long total = Duration.between(sub.time("periodStart"), sub.time("periodEnd")).toSeconds(), left = Math.max(0, Duration.between(now, sub.time("periodEnd")).toSeconds());
@@ -323,10 +324,20 @@ public class Billing {
         return sid;
     }
 
-    /** 按规则应该全额退回的单次商品（对方取消见面、活动取消等）：自动退款，不用审批。须在事务里调用。已经有退款在处理的不重复退。 */
+    /** 按规则应该全额退回的（对方取消见面、活动取消、无条件解约等）：自动退款，不用审批。须在事务里调用。已经有退款在处理的，等那一笔有结果后再退剩下的。 */
     public void giveBack(long orderId, String why) {
         Row o = db.one("select * from orders where id=? for update", orderId);
-        if (o != null && o.str("status").equals("paid")) giveBack(o, why);
+        if (o == null) return;
+        if (o.str("status").equals("paid")) giveBack(o, why);
+        else if (o.str("status").equals("refunding") && !db.exists("select 1 from refunds where order_id=? and status in ('requested','failed') and requested_by is null and amount>=?", orderId, o.i("amount") - o.i("refundedAmount")))
+            db.exec("update orders set give_back=? where id=?", why, orderId);
+    }
+    /** 一笔退款有结果后：如果这个订单本来就该全额退，把剩下的也退掉。须在事务里调用。 */
+    private void giveRest(long orderId) {
+        Row o = db.one("select * from orders where id=? for update", orderId);
+        if (!o.has("giveBack")) return;
+        db.exec("update orders set give_back=null where id=?", orderId);
+        if (o.str("status").equals("paid")) giveBack(o, o.str("giveBack"));
     }
 
     /** 不该收的钱：自动全额退回。服务商退款失败时留在后台的退款列表里，由财务重试。 */
@@ -398,6 +409,7 @@ public class Billing {
     public void resume(long userId) {
         Row s = current(userId);
         if (s.bool("autoRenew")) return;
+        if (s.has("leftAt")) throw left(s);
         if (db.exists("select 1 from subscriptions where user_id=? and plan='MM' and status in ('active','grace')", userId) && s.str("plan").equals("VIP")) throw ApiException.conflict("你的红娘服务已包含 VIP 权益，不用续费");
         db.run(() -> {
             db.exec("update subscriptions set auto_renew=1, canceled_at=null where id=?", s.lng("id"));
@@ -438,6 +450,8 @@ public class Billing {
         Map<String, Object> l = leaving(s);
         return (int) l.get("refund") > 0 ? l : null;
     }
+    /** 已经提前离开、退过款的会员：到期前不能续费或升级，否则会按没退款的价格计算。 */
+    private static ApiException left(Row sub) { return ApiException.conflict("你已经提前结束会员，" + sub.time("periodEnd").format(YMD) + " 到期后可以重新购买"); }
     private boolean leftBefore(long userId) { return db.exists("select 1 from subscriptions where user_id=? and left_at>?", userId, clock.now().minusMonths(cfg.i("terms.leaveMonths"))); }
 
     public void leave(long userId, int seenRefund) {
@@ -655,6 +669,7 @@ public class Billing {
             db.run(() -> {
                 if (db.exec("update refunds set status='rejected',decided_by=?,decided_at=?,decide_note=? where id=? and status in ('requested','failed')", staffId, now, note, refundId) == 0) return;
                 db.exec("update orders set status='paid' where id=?", r.lng("orderId"));
+                giveRest(r.lng("orderId"));
             });
             return;
         }
@@ -676,6 +691,7 @@ public class Billing {
             Shop shop = shop(r.str("orderKind"));
             if (shop != null) shop.refunded(db.one("select * from orders where id=?", r.lng("orderId")), r.lng("refId"), full, r.bool("revokeRights"));
             notifier.send(r.lng("userId"), "refunded", "/membership", "no", r.str("no"), "amount", yen(r.i("amount")));
+            giveRest(r.lng("orderId"));
         });
     }
 

@@ -63,6 +63,7 @@ public class MemberAdminController {
         if (s.is(Role.FINANCE, Role.OPS)) todo(l, "待审批退款", "/orders?tab=refunds", "select count(*) n, min(requested_at) t from refunds where status in ('requested','failed')");
         if (s.is(Role.OPS)) {
             todo(l, "合作方咨询：待转交", "/partners", "select count(*) n, min(created_at) t from partner_leads where status='new'");
+            todo(l, "幸福故事：待审核", "/stories", "select count(*) n, min(partner_ok_at) t from stories where status='pending'");
             todo(l, "候补会员", "/members?status=waitlist", "select count(*) n, min(waitlisted_at) t from users where status='waitlist'");
             todo(l, "发送失败的通知（24 小时内）", "/metrics", "select count(*) n, min(created_at) t from outbox where sent_at is null and attempts>=5 and created_at>?", clock.now().minusHours(24));
         }
@@ -120,7 +121,7 @@ public class MemberAdminController {
         audit.log(s, "查看会员", u.str("memberNo"));
         return Json.map("id", id, "no", u.str("memberNo"), "status", u.str("status"), "gender", u.str("gender"), "birthDate", u.date("birthDate"), "age", u.has("birthDate") ? AppClock.age(u.date("birthDate"), clock.today()) : null, "pref", u.str("pref"), "city", u.str("city"),
             "phone", u.has("phoneEnc") ? Otp.mask("sms", crypto.dec(u.str("phoneEnc"))) : null, "email", u.has("emailEnc") ? Otp.mask("email", crypto.dec(u.str("emailEnc"))) : null,
-            "profileStatus", u.str("profileStatus"), "ageStatus", u.str("ageStatus"), "verifiedAt", u.time("verifiedAt"), "paused", u.bool("paused"), "restrict", u.i("restrictLevel"), "restrictUntil", u.time("restrictUntil"), "restrictReason", u.str("restrictReason"),
+            "profileStatus", u.str("profileStatus"), "ageStatus", u.str("ageStatus"), "verifiedAt", u.time("verifiedAt"), "paused", u.bool("paused"), "steady", u.has("steadyMatchId"), "restrict", u.i("restrictLevel"), "restrictUntil", u.time("restrictUntil"), "restrictReason", u.str("restrictReason"),
             "badges", Cards.badges(u, clock.today()), "createdAt", u.time("createdAt"), "lastActiveAt", u.time("lastActiveAt"), "profile", p, "photos", db.list("select id,status from photos where user_id=? order by pos,id", id),
             "plan", plans.of(id).tier(), "subscriptions", orders ? db.list("select plan,status,price,period_start,period_end,auto_renew from subscriptions where user_id=? order by id desc", id) : List.of(),
             "orders", orders ? db.list("select id,no,item,amount,status,paid_at,created_at,refunded_amount from orders where user_id=? order by id desc limit 50", id) : List.of(),

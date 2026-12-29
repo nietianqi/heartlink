@@ -11,6 +11,12 @@ public record AppProps(String env, int adminPort, String baseUrl, String adminUr
 
     public record Seo(String index, String google, String bing, String baidu, String indexnow) {}
 
+    /** 域名末尾多写的斜杠会让拼出来的链接和 WebSocket 的来源检查出错，这里统一去掉。 */
+    public AppProps {
+        baseUrl = baseUrl == null ? null : baseUrl.replaceAll("/+$", "");
+        adminUrl = adminUrl == null ? null : adminUrl.replaceAll("/+$", "");
+    }
+
     public boolean prod() { return "prod".equals(env); }
     public boolean https() { return baseUrl.startsWith("https://"); }
 }

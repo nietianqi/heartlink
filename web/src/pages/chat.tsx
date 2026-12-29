@@ -5,6 +5,7 @@ import { useApp } from '../ctx';
 import { md, stamp, when } from '../format';
 import { Avatar, Confirm, Empty, Err, Head, Ico, Loading, useBusy, useLoad } from '../ui';
 import { MeetBar } from './dates';
+import { SteadyBar, SteadySheet } from './steady';
 import { AgeGuide, PaySheet, ReportSheet, SafetyMenu } from './discover';
 
 export function SupportPage() {
@@ -102,12 +103,14 @@ function Room({ id, pc }: { id: number; pc?: boolean }) {
   if (!d) return <Loading />;
   const match = d.kind === 'match', name = who(d);
   const readTo = d.peerRead ?? 0, lastRead = ms.filter((m) => m.mine && m.id <= readTo).at(-1)?.id;
-  const menu = () => setSheet(<SafetyMenu id={d.peer.id} name={name} onClose={() => setSheet(null)} onGone={gone} extra={<><button onClick={() => { setSheet(null); nav('/u/' + d.peer.id); }}><Ico n="me" />查看资料</button><button onClick={() => setSheet(<Confirm title={`和${name}解除配对？`} text="解除后双方的对话都会消失，90 天内不会再互相推荐。" yes="解除配对" danger onClose={() => setSheet(null)} onYes={async () => { try { await api.post(`/threads/${id}/unmatch`); toast('已解除配对'); gone(); } catch (e) { fail(e); } }} />)}><Ico n="x" />解除配对</button></>} />);
+  const steady = () => setSheet(<SteadySheet id={id} name={name} s={d.steady} onClose={() => setSheet(null)} onDone={pull} />);
+  const menu = () => setSheet(<SafetyMenu id={d.peer.id} name={name} onClose={() => setSheet(null)} onGone={gone} extra={<><button onClick={() => { setSheet(null); nav('/u/' + d.peer.id); }}><Ico n="me" />查看资料</button>{d.steady?.state === 'none' && <button onClick={steady}><Ico n="heart" />确定认真交往</button>}<button onClick={() => setSheet(<Confirm title={`和${name}解除配对？`} text="解除后双方的对话都会消失，90 天内不会再互相推荐。" yes="解除配对" danger onClose={() => setSheet(null)} onYes={async () => { try { await api.post(`/threads/${id}/unmatch`); toast('已解除配对'); gone(); } catch (e) { fail(e); } }} />)}><Ico n="x" />解除配对</button></>} />);
   return (
     <div className="chat">
       <Head back={pc ? undefined : '/chat'} title={match ? <Link to={'/u/' + d.peer.id} style={{ color: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 8 }}><Avatar id={d.peer.photos[0]} size={32} />{name}</Link> : name} right={match && <button className="ib" aria-label="更多操作" onClick={menu}><Ico n="more" w={2.4} /></button>} />
-      {match && d.showSafety && <div className="ban full"><Ico n="warn" s={18} /><span style={{ flex: 1 }}>初次聊天请不要透露住址和公司；不要向对方转账、借钱或投资。</span><button className="link" onClick={() => mark({ safetySeen: true })}>知道了</button></div>}
-      {match && d.meet && <MeetBar id={id} d={d} name={name} onChange={pull} />}
+      {match && d.showSafety && d.steady?.state !== 'on' && <div className="ban full"><Ico n="warn" s={18} /><span style={{ flex: 1 }}>初次聊天请不要透露住址和公司；不要向对方转账、借钱或投资。</span><button className="link" onClick={() => mark({ safetySeen: true })}>知道了</button></div>}
+      {match && d.steady && <SteadyBar id={id} s={d.steady} name={name} onChange={async () => { await pull(); }} />}
+      {match && d.meet && <MeetBar id={id} d={d} name={name} onChange={pull} onSteady={d.steady?.state === 'none' ? steady : undefined} />}
       <div className="msgs" ref={box} onScroll={older} role="log" aria-label="聊天记录">
         <div style={{ flex: 1 }} />
         {match && !more.current && <div className="tm">{md(d.matchedAt)} 你们互相喜欢了</div>}

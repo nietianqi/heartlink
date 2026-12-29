@@ -1,0 +1,10 @@
+# /etc/systemd/system/heartlink-backup.timer：每天凌晨 3:30 备份。那时服务器关着的话，开机后补做
+[Unit]
+Description=HeartLink daily backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

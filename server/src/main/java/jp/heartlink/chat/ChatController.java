@@ -14,13 +14,14 @@ public class ChatController {
     private final AccountService accounts;
     private final Db db;
     private final DatePlans dates;
+    private final Steady steady;
 
-    public ChatController(ChatService chat, AccountService accounts, Db db, DatePlans dates) { this.chat = chat; this.accounts = accounts; this.db = db; this.dates = dates; }
+    public ChatController(ChatService chat, AccountService accounts, Db db, DatePlans dates, Steady steady) { this.chat = chat; this.accounts = accounts; this.db = db; this.dates = dates; this.steady = steady; }
 
     @GetMapping("/threads") public Object threads(Member me) { return chat.threads(me); }
     @GetMapping("/threads/{id}") public Object open(Member me, @PathVariable long id, @RequestParam(required = false) Long before, @RequestParam(required = false) Long after) {
         Map<String, Object> r = chat.open(me, id, before, after);
-        if (r.get("matchId") instanceof Long m) r.put("meet", dates.view(m, me.id()));
+        if (r.get("matchId") instanceof Long m) { r.put("meet", dates.view(m, me.id())); r.put("steady", steady.view(m, me.id())); }
         return r;
     }
     @PostMapping("/threads/{id}/messages") public Object send(Member me, @PathVariable long id, @RequestBody Body b) { return chat.send(me, id, b.text("text", "消息", 1000, true)); }
@@ -41,6 +42,18 @@ public class ChatController {
     @PostMapping("/dates/{id}/reply") public Object reply(Member me, @PathVariable long id, @RequestBody Body b) { dates.reply(me, id, b.flag("yes")); return Json.map("ok", true); }
     @PostMapping("/dates/{id}/cancel") public Object cancel(Member me, @PathVariable long id) { dates.cancel(me, id); return Json.map("ok", true); }
     @PostMapping("/dates/{id}/feedback") public Object feedback(Member me, @PathVariable long id, @RequestBody Body b) { dates.feedback(me, id, b.oneOf("v", "again", "unsure", "stop")); return Json.map("ok", true); }
+
+    // ---- 认真交往
+    @PostMapping("/threads/{id}/steady") public Object steady(Member me, @PathVariable long id, @RequestBody Body b) {
+        switch (b.oneOf("action", "ask", "cancel", "yes", "no")) {
+            case "ask" -> steady.ask(me, id, b.flag("clear"));
+            case "cancel" -> steady.cancel(me, id);
+            case "yes" -> steady.reply(me, id, true, b.flag("clear"));
+            default -> steady.reply(me, id, false, false);
+        }
+        return Json.map("ok", true);
+    }
+    @PostMapping("/steady/end") public Object steadyEnd(Member me) { steady.end(me); return Json.map("ok", true); }
 
     /** 帮助与客服。 */
     @PostMapping("/support") public Object support(Member me) { return Json.map("threadId", chat.staffThread(me.id(), "support", null)); }

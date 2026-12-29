@@ -134,6 +134,13 @@ public class MmService {
         log(c.lng("id"), null, "会员完成签约并付款，合同书面已交付");
     }
 
+    /** 客户在 App 里和人确定了认真交往：记进档案，红娘好跟进，也避免再推荐别人。 */
+    @EventListener
+    public void onSteady(jp.heartlink.chat.Steady.Started e) {
+        for (long[] x : new long[][]{{e.a(), e.b()}, {e.b(), e.a()}})
+            for (long c : db.ids("select id from mm_contracts where user_id=? and status in ('cooling','serving','paused')", x[0])) log(c, null, "客户和 " + no(x[1]) + " 在 App 里确定了认真交往。请先和客户确认，再决定要不要继续推荐");
+    }
+
     /** 续费没有扣到款：暂停服务，会员在“红娘”页补交后自动恢复。 */
     @EventListener
     public void onUnpaid(Billing.ContractUnpaid e) {
@@ -207,8 +214,7 @@ public class MmService {
 
     /** 解约：8 天内全额退款立即执行；中途解约的退款由财务审批后退回。 */
     public Map<String, Object> terminate(long contractId, Long staffId) {
-        List<long[]> auto = new ArrayList<>();
-        Map<String, Object> out = db.tx(() -> {
+        return db.tx(() -> {
             Row c = db.one("select * from mm_contracts where id=? for update", contractId);
             if (c == null || !Set.of("cooling", "serving", "paused").contains(c.str("status"))) throw ApiException.conflict("合同不在可以解约的状态");
             Map<String, Object> s = settlement(c);
@@ -217,20 +223,20 @@ public class MmService {
             db.exec("update mm_recs set status='canceled' where contract_id=? and status in ('wait_a','wait_b','arranging','scheduled')", contractId);
             billing.endContractSub(contractId, cooling);
             int left = (int) s.get("refund");
-            for (Row o : db.list("select o.* from orders o join subscriptions x on x.id=o.subscription_id where x.contract_id=? and o.status='paid' order by o.id desc", contractId)) {
+            for (Row o : db.list("select o.* from orders o join subscriptions x on x.id=o.subscription_id where x.contract_id=? and o.status in ('paid','refunding') order by o.id desc", contractId)) {
+                if (cooling) { billing.giveBack(o.lng("id"), "8 天内无条件解约，全额退款"); continue; } // 法定全额退款，不用审批
+                if (o.str("status").equals("refunding")) continue;
                 int amt = Math.min(left, o.i("amount") - o.i("refundedAmount"));
                 if (amt <= 0) break;
-                long rid = billing.requestRefund(o.lng("id"), amt, cooling ? "8 天内无条件解约，全额退款" : "红娘服务中途解约结算", false, staffId);
-                if (cooling) auto.add(new long[]{rid});
+                billing.requestRefund(o.lng("id"), amt, "红娘服务中途解约结算", false, staffId);
                 left -= amt;
             }
+            if (!cooling && left > 0) log(contractId, null, "还有 " + Billing.yen(left) + " 日元没有提交退款，因为有订单的另一笔退款正在处理。请财务处理完后补退");
             log(contractId, staffId, (cooling ? "8 天内无条件解约，全额退款 " : "中途解约，应退 ") + Billing.yen((int) s.get("refund")) + " 日元");
             notifier.send(c.lng("userId"), "mm_contract_end", "/mm", "text", cooling ? "合同已无条件解约，已付的 " + Billing.yen((int) s.get("paid")) + " 日元将全额退回。"
                 : "合同已解约。已提供服务的费用 " + Billing.yen((int) s.get("used")) + " 日元，解约金 " + Billing.yen((int) s.get("fee")) + " 日元，" + ((int) s.get("refund") > 0 ? "应退 " + Billing.yen((int) s.get("refund")) + " 日元，审核后退回。" : "没有需要退还的金额。"));
             return s;
         });
-        for (long[] r : auto) billing.decideRefund(r[0], true, "法定无条件解约，自动退款", null);
-        return out;
     }
 
     public void pause(long contractId, long staffId, boolean on) {
@@ -437,7 +443,7 @@ public class MmService {
             boolean visible = !Set.of("declined", "expired").contains(st) && vis.canView(userId, peer);
             Map<String, Object> m = Json.map("id", r.lng("id"), "side", isA ? "a" : "b", "status", st, "staff", r.str("staffName"), "text", isA ? r.str("reason") : r.has("intro") ? r.str("intro") : r.str("staffName") + "觉得你们合适，想介绍你们认识。",
                 "at", r.time("createdAt"), "expiresAt", r.time("expiresAt"), "meetAt", r.time("meetAt"), "place", r.str("meetPlace"), "canReply", isA && st.equals("wait_a") || !isA && st.equals("wait_b"));
-            if (visible) m.put("peer", cards.full(peer));
+            if (visible) m.put("peer", cards.full(peer, userId));
             else m.put("peerName", db.one("select nickname from profiles where user_id=?", peer).str("nickname"));
             list.add(m);
         }

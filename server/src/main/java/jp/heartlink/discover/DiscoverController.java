@@ -2,6 +2,7 @@ package jp.heartlink.discover;
 
 import jp.heartlink.auth.Member;
 import jp.heartlink.billing.Plans;
+import jp.heartlink.chat.Steady;
 import jp.heartlink.common.*;
 import jp.heartlink.matchmaker.Singles;
 import jp.heartlink.member.*;
@@ -24,19 +25,22 @@ public class DiscoverController {
     private final Visibility vis;
     private final Storage storage;
     private final Singles singles;
+    private final Steady steady;
 
-    public DiscoverController(Db db, AppClock clock, Cfg cfg, Plans plans, RecService recs, LikeService likes, Cards cards, Visibility vis, Storage storage, Singles singles) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.recs = recs; this.likes = likes; this.cards = cards; this.vis = vis; this.storage = storage; this.singles = singles;
+    public DiscoverController(Db db, AppClock clock, Cfg cfg, Plans plans, RecService recs, LikeService likes, Cards cards, Visibility vis, Storage storage, Singles singles, Steady steady) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.plans = plans; this.recs = recs; this.likes = likes; this.cards = cards; this.vis = vis; this.storage = storage; this.singles = singles; this.steady = steady;
     }
 
     @GetMapping("/recs")
     public Map<String, Object> today(Member me) {
         me.needBrowse();
+        Map<String, Object> with = steady.current(me); // 正在认真交往：不推荐别人
+        if (with != null) return Json.map("steady", with, "cards", List.of(), "left", 0, "total", 0, "canUndo", false, "plan", plans.summary(me.id()), "verified", me.verified(), "tier", plans.of(me.id()).tier());
         recs.ensure(me.id());
         LocalDate day = clock.appDay();
         List<Row> all = db.list("select r.target_id,r.kind,r.state,r.likes_you,(select is_super from likes l where l.from_id=r.target_id and l.to_id=r.user_id and l.status='active' and l.expires_at>? limit 1) liked,"
             + "(select l.note from likes l where l.from_id=r.target_id and l.to_id=r.user_id and l.status='active' and l.expires_at>? and l.note_status='approved' limit 1) note"
-            + " from recs r join users u on u.id=r.target_id where r.user_id=? and r.day=? and (r.state<>'pending' or (u.status='open' and u.paused=0 and u.profile_status='approved'"
+            + " from recs r join users u on u.id=r.target_id where r.user_id=? and r.day=? and (r.state<>'pending' or (u.status='open' and u.paused=0 and u.steady_match_id is null and u.profile_status='approved'"
             + " and not exists(select 1 from blocks b where (b.from_id=r.user_id and b.to_id=u.id) or (b.from_id=u.id and b.to_id=r.user_id)))) order by r.rank_no", clock.now(), clock.now(), me.id(), day);
         List<Row> left = all.stream().filter(r -> r.str("state").equals("pending")).toList();
         // 先看完列表里的前 5 位，前端每次只需要几张卡片
@@ -44,7 +48,7 @@ public class DiscoverController {
         List<Map<String, Object>> out = new ArrayList<>();
         Map<String, Object> mine = answers(me.id());
         for (Row r : left.stream().limit(5).toList()) {
-            Map<String, Object> c = cards.full(r.lng("targetId"));
+            Map<String, Object> c = cards.full(r.lng("targetId"), me.id());
             c.put("values", Values.compare(mine, answers(r.lng("targetId"))));
             c.put("kind", r.str("kind"));
             c.put("likesYou", r.has("liked"));
@@ -75,7 +79,7 @@ public class DiscoverController {
     public Object member(Member me, @PathVariable long id) {
         me.needBrowse();
         vis.needView(me.id(), id);
-        Map<String, Object> c = cards.full(id);
+        Map<String, Object> c = cards.full(id, me.id());
         LocalDateTime now = clock.now();
         Row in = db.one("select is_super,if(note_status='approved',note,null) note from likes where from_id=? and to_id=? and status='active' and expires_at>?", id, me.id(), now);
         // 免费会员只有在今日推荐里遇到对方时，才显示“喜欢了你”
@@ -101,7 +105,7 @@ public class DiscoverController {
         me.needBrowse();
         LocalDateTime now = clock.now();
         boolean vip = plans.of(me.id()).vip();
-        String visible = " and u.status='open' and u.paused=0 and u.profile_status='approved' and not exists(select 1 from blocks b where (b.from_id=l.from_id and b.to_id=l.to_id) or (b.from_id=l.to_id and b.to_id=l.from_id))";
+        String visible = " and u.status='open' and u.paused=0 and u.steady_match_id is null and u.profile_status='approved' and not exists(select 1 from blocks b where (b.from_id=l.from_id and b.to_id=l.to_id) or (b.from_id=l.to_id and b.to_id=l.from_id))";
         switch (tab) {
             case "got" -> {
                 List<Row> l = db.list("select l.from_id id,l.is_super,if(l.note_status='approved',l.note,null) note,l.created_at,l.blur_token from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>?" + visible + " order by l.is_super desc, l.created_at desc limit 200", me.id(), now);

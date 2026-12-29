@@ -93,6 +93,7 @@ public class Meetups implements Shop {
     /** 不用在线付款的报名：免费，或付费功能还没有打开（现场付）。 */
     public void join(Member me, long id) {
         me.needVerified();
+        me.needSingle();
         me.needFree(clock.now(), 1);
         db.run(() -> {
             Row m = db.one("select * from meetups where id=? and status<>'draft' for update", id);
@@ -137,6 +138,7 @@ public class Meetups implements Shop {
         Member me = new Member(db.one("select * from users where id=?", userId));
         me.needVerified();
         me.needFree(clock.now(), 1);
+        me.needSingle();
         Row m = open(ref);
         if (signup(ref, userId) != null) throw ApiException.conflict("你已经报名了");
         String no = blocked(m, me);
@@ -198,6 +200,7 @@ public class Meetups implements Shop {
     /** 选一个人。双方都选了就配对，可以聊天；只有一方选的，不告诉对方。 */
     public Map<String, Object> pick(Member me, long id, long to, boolean on) {
         me.needVerified();
+        me.needSingle();
         me.needFree(clock.now(), 1);
         Long thread = db.tx(() -> {
             db.list("select id from users where id in (?,?) order by id for update", me.id(), to);
@@ -254,20 +257,20 @@ public class Meetups implements Shop {
     public void tick() {
         LocalDateTime now = clock.now();
         // 结束后请签到过的人选想继续认识的人
-        for (Row m : db.list("select * from meetups where status='open' and asked=0 and end_at<=?", now)) db.run(() -> {
+        Db.each("活动后请人选择", db.list("select * from meetups where status='open' and asked=0 and end_at<=?", now), m -> db.run(() -> {
             if (db.exec("update meetups set asked=1, status='done' where id=? and asked=0", m.lng("id")) == 0) return;
             for (Row s : db.list("select user_id from meetup_signups where meetup_id=? and status='joined' and checked_in_at is not null", m.lng("id")))
                 notifier.send(s.lng("userId"), "meetup_pick", "/events/" + m.lng("id") + "/people", "title", m.str("title"), "time", pickUntil(m).format(WHEN));
-        });
+        }));
     }
 
     /** 活动前一天 18:00 提醒。 */
     public void remind() {
         LocalDate d = clock.today().plusDays(1);
-        for (Row m : db.list("select * from meetups where status='open' and reminded=0 and start_at>=? and start_at<?", d.atStartOfDay(), d.plusDays(1).atStartOfDay())) db.run(() -> {
+        Db.each("活动提醒", db.list("select * from meetups where status='open' and reminded=0 and start_at>=? and start_at<?", d.atStartOfDay(), d.plusDays(1).atStartOfDay()), m -> db.run(() -> {
             db.exec("update meetups set reminded=1 where id=?", m.lng("id"));
             for (Row s : db.list("select user_id from meetup_signups where meetup_id=? and status='joined'", m.lng("id")))
                 notifier.send(s.lng("userId"), "meetup_soon", "/events/" + m.lng("id"), "title", m.str("title"), "time", m.time("startAt").toLocalTime().toString(), "place", m.str("place"));
-        });
+        }));
     }
 }

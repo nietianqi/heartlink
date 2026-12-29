@@ -20,6 +20,9 @@ public class Member {
     public boolean profileOk() { return "open".equals(status()) && "approved".equals(r.str("profileStatus")); }
     public boolean paused() { return r.bool("paused"); }
 
+    /** 正在和一位会员认真交往。 */
+    public boolean steady() { return r.has("steadyMatchId"); }
+
     /** 会员走到哪一步，前端据此决定显示哪个页面。 */
     public String stage() {
         return switch (status()) {
@@ -44,6 +47,11 @@ public class Member {
     public void needVerified() {
         needBrowse();
         if (!verified()) throw new ApiException(403, "need_age", "按照日本法律，喜欢和聊天前须先完成年龄确认");
+    }
+
+    /** 正在认真交往的人不能再喜欢别人、请红娘牵线或参加单身活动。 */
+    public void needSingle() {
+        if (steady()) throw new ApiException(403, "steady", "你正在认真交往中，结束以后才能再认识别人");
     }
 
     public void needFree(LocalDateTime now, int blockAt) {

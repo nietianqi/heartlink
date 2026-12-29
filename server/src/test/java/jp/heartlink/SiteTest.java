@@ -22,6 +22,7 @@ class SiteTest extends TestBase {
     @Autowired Site site;
     @Autowired AppProps props;
     @Autowired Events events;
+    @Autowired jp.heartlink.member.Stories stories;
     private static final Path PUBLIC = Path.of("../web/public");
 
     private static String body(Res r) { return new String(r.raw(), StandardCharsets.UTF_8); }
@@ -195,7 +196,7 @@ class SiteTest extends TestBase {
         assertTrue(call(make("prod", "false"), "/").getHeader("X-Robots-Tag").contains("noindex"), "公开前可以手动关闭收录");
     }
     private Site make(String env, String index) throws Exception {
-        return new Site(db, clock, cfg, new AppProps(env, 1, "https://heartlink.example/", "", "", "", "", "", false, 1, "", null, null, null, new AppProps.Seo(index, "g-code", "b-code", "d-code", "abcdef1234567890")), events);
+        return new Site(db, clock, cfg, new AppProps(env, 1, "https://heartlink.example/", "", "", "", "", "", false, 1, "", null, null, null, new AppProps.Seo(index, "g-code", "b-code", "d-code", "abcdef1234567890")), events, stories);
     }
     private static MockHttpServletResponse call(Site s, String path) throws Exception {
         MockHttpServletResponse r = new MockHttpServletResponse();

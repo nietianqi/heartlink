@@ -39,6 +39,9 @@ public class Cfg {
             // cancelDays：活动几天前取消可以全额退款；pickHours：活动结束后多久内可以选想继续认识的人
             "meetups", Json.map("enabled", false, "price", 3300, "cancelDays", 3, "pickHours", 48, "pickMax", 5),
             "partners", Json.map("enabled", false),
+            // checkDays：认真交往期间每隔几天问候一次；minDays：交往满几天才能写故事
+            "steady", Json.map("enabled", true, "checkDays", 30),
+            "stories", Json.map("enabled", true, "minDays", 30),
             "openPrefs", List.of("东京都", "神奈川县", "埼玉县", "千叶县"),
             // minBase：认证会员达到这个人数后才开始限制比例，否则开业第二位会员就会被排队
             "ratio", Json.map("enabled", true, "max", 1.5, "minBase", 50),

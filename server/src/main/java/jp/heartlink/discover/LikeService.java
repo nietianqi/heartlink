@@ -43,6 +43,7 @@ public class LikeService {
         me.needVerified();
         LocalDateTime now = clock.now();
         me.needFree(now, 1);
+        me.needSingle();
         String note = note(text, isSuper);
         ApiException.check(to != me.id(), "不能喜欢自己");
         Long match = db.tx(() -> {

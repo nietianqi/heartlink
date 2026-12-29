@@ -199,4 +199,58 @@ class ServiceTest extends TestBase {
         assertEquals(3300, a.get("/api/meetups/" + id).ok().num("ticket.price"));
         assertEquals(409, a.post("/api/meetups/" + id + "/join").status());
     }
+
+    // ---------------------------------------------------------------- 退款的边角情况
+    private long meetup(Http ops) {
+        set("meetups", "enabled", true);
+        String d = clock.today().plusDays(10).toString();
+        long id = ops.post("/admin-api/meetups", "title", "咖啡会", "body", "聊天", "pref", "东京都", "area", "新宿", "place", "新宿某店", "startAt", d + "T14:00", "endAt", d + "T16:00", "closeAt", d + "T12:00", "price", 3300, "capM", 5, "capF", 5).ok().num("id");
+        ops.post("/admin-api/meetups/" + id + "/publish").ok();
+        return id;
+    }
+
+    @Test void 部分退款还没审批时活动取消_剩下的也要退() {
+        billing(true);
+        Http ops = staff("ops"), sup = staff("support"), fin = staff("finance"), a = member("子墨", "m", 32), b = member("明轩", "m", 33);
+        long id = meetup(ops);
+        for (Http h : List.of(a, b)) { card(h, "4242"); buy(h, "EVENT", "ref", id).ok(); }
+        long oa = db.num("select id from orders where user_id=?", a.id), ob = db.num("select id from orders where user_id=?", b.id);
+        long ra = sup.post("/admin-api/orders/" + oa + "/refund", "amount", 1000, "reason", "迟到补偿", "revoke", false).ok().num("id"), rb = sup.post("/admin-api/orders/" + ob + "/refund", "amount", 1000, "reason", "迟到补偿", "revoke", false).ok().num("id");
+        ops.post("/admin-api/meetups/" + id + "/cancel", "why", "台风", "confirm", true).ok();
+        fin.post("/admin-api/refunds/" + ra + "/decide", "action", "approve").ok();
+        fin.post("/admin-api/refunds/" + rb + "/decide", "action", "reject", "note", "不符合").ok();
+        for (long o : List.of(oa, ob)) assertEquals("3300 refunded", db.one("select concat(refunded_amount,' ',status) x from orders where id=?", o).str("x"));
+    }
+
+    @Test void 注销以后才批准的退款也能完成() {
+        billing(true);
+        Http sup = staff("support"), fin = staff("finance"), a = member("子墨", "m", 32);
+        card(a, "4242");
+        set("super", "enabled", true);
+        buy(a, "SUPER", "qty", 1).ok();
+        long r = sup.post("/admin-api/orders/" + db.num("select id from orders") + "/refund", "amount", 100, "reason", "系统故障").ok().num("id");
+        db.exec("update users set status='pending_delete', status_before_delete='open', delete_requested_at=?, delete_reasons='[]' where id=?", clock.now(), a.id);
+        days(8);
+        jobs.runAll();
+        assertEquals(0, db.num("select count(*) from users where id=?", a.id));
+        relogin(fin).post("/admin-api/refunds/" + r + "/decide", "action", "approve").ok();
+        assertEquals("done", db.one("select status from refunds").str("status"));
+    }
+
+    @Test void 冷静期解约_有退款在处理时也全额退() {
+        Http a = member("子墨", "m", 32), mm = staff("matchmaker"), sup = staff("support"), fin = staff("finance");
+        long c = contract(a, mm), o = db.num("select id from orders");
+        long r = sup.post("/admin-api/orders/" + o + "/refund", "amount", 1000, "reason", "补偿", "revoke", false).ok().num("id");
+        a.post("/api/mm/contracts/" + c + "/terminate", "confirm", true).ok();
+        fin.post("/admin-api/refunds/" + r + "/decide", "action", "approve").ok();
+        assertEquals("refunded", db.one("select status from orders where id=?", o).str("status"));
+    }
+
+    @Test void 没付的成婚费_付清前不能注销() {
+        billing(true);
+        Http a = member("子墨", "m", 32);
+        long c = db.insert("insert into mm_contracts(no,user_id,staff_id,kind,months,monthly_fee,total,success_fee,refund_days,pay_days,quota,status,special,criteria,start_at,end_at,created_at) values('MM-1',?,1,'target',3,39800,119400,110000,90,14,3,'ended',1,'{}',?,?,?)", a.id, T0.minusMonths(4), T0.minusMonths(1), T0.minusMonths(4));
+        db.exec("insert into mm_marriages(contract_id,user_id,staff_id,kind,happened_on,partner,note,fee,status,due_on,refund_until,created_at) values(?,?,1,'registered',?,'M-2','',110000,'confirmed',?,?,?)", c, a.id, T0.toLocalDate(), T0.toLocalDate().plusDays(14), T0.toLocalDate().plusDays(90), T0);
+        assertEquals(110000, a.get("/api/account/delete-check").ok().num("marriage.fee"));
+    }
 }

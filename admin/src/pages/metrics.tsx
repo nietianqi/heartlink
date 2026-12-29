@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, img, qs } from '../api';
-import { Chips, Load, Page, Stat, Tag, useQ, yen } from '../kit';
+import { Chips, label, Load, Page, Stat, Tag, useQ, yen } from '../kit';
 
 const SERIES: [string, string, string][] = [['registered', '注册人数', '人'], ['verified', '完成认证人数', '人'], ['matches', '配对数', '对'], ['revenue', '收入（扣除退款）', '日元']];
 const COLOR = '#257DE0';
@@ -58,11 +58,26 @@ function Body({ d, by, gender, table, setT }: any) {
     {table ? <div className="card p0 tw"><table><thead><tr><th>{by === 'month' ? '月份' : '日期'}</th>{SERIES.map((s) => <th className="r" key={s[0]}>{s[1]}</th>)}</tr></thead><tbody>{[...data].reverse().map((p) => <tr key={p.k}><td className="nw">{p.name}</td>{SERIES.map((s) => <td className="r" key={s[0]}>{yen(p.v[s[0]])}</td>)}</tr>)}</tbody></table></div>
       : <div className="charts">{SERIES.map(([k, t, u]) => <Columns key={k} data={data} k={k} title={t} unit={u} />)}</div>}
     {d.service && <><h2 style={{ margin: '20px 0 10px' }}>服务情况</h2><div className="qs">{d.service.map((x: any) => <Stat key={x.name} l={x.name} v={<>{x.value.toLocaleString()} <span className="mu">{x.unit}</span></>} s={x.note} red={x.bad} />)}</div></>}
+    <div className="halves"><div><h2 style={{ margin: '20px 0 8px' }}>走到了哪一步</h2><Funnel l={d.funnel} />{d.leave.length > 0 && <><h2 style={{ margin: '20px 0 8px' }}>注销的原因</h2><Bars l={d.leave.map((x: any) => ({ name: label('deleteReason', x.k), n: x.n }))} unit="次" /></>}</div>
+      {d.areas && <div><h2 style={{ margin: '20px 0 8px' }}>各地区的会员</h2><Areas l={d.areas} /></div>}</div>
     <h2 style={{ margin: '20px 0 8px' }}>指标</h2>
     <div className="card p0 tw"><table><thead><tr><th>指标</th><th>怎么算</th><th className="r">分子 / 分母</th><th className="r">比率</th><th>目标</th><th>状态</th></tr></thead><tbody>{d.metrics.map((m: any) => <tr key={m.name}><td className="nw b">{m.name}</td><td className="mu">{m.def}</td><td className="r">{m.num.toLocaleString()} / {m.den.toLocaleString()}</td><td className="r b">{m.rate == null ? '—' : m.rate + '%'}</td><td className="nw">{m.target}</td><td className="nw"><State m={m} /></td></tr>)}</tbody></table></div>
     <p className="mu">人数少时比率波动大，先看分子和分母。</p>
     <Load f={() => api.get('/metrics/site' + qs({ days: String(d.daily.length) }))} deps={[d.daily.length]}>{(s) => <Visits s={s} />}</Load>
   </>;
+}
+
+/** 横向的数量条：长度按最大的一项算，数字写在右边。 */
+function Bars({ l, unit, note }: { l: { name: string; n: number; s?: string }[]; unit: string; note?: string }) {
+  const max = Math.max(1, ...l.map((x) => x.n));
+  return <section className="card"><ul className="bars">{l.map((x) => <li key={x.name}><span>{x.name}</span><span className="tr" aria-hidden="true">{x.n > 0 && <i style={{ width: (x.n / max) * 100 + '%', background: COLOR }} />}</span><b>{yen(x.n)} <span className="mu">{unit}</span></b><span className="mu">{x.s ?? ''}</span></li>)}</ul>{note && <p className="mu" style={{ marginTop: 8 }}>{note}</p>}</section>;
+}
+function Funnel({ l }: { l: { name: string; n: number }[] }) {
+  const all = l[0].n;
+  return <Bars l={l.map((x, i) => ({ ...x, s: i && all ? Math.round((x.n / all) * 100) + '%' : '' }))} unit="人" note="只看这段时间注册的人，百分比是占注册人数的比例，不含已经注销的。不在 App 里约见面也可以确定交往，所以后一步有时会比前一步多。" />;
+}
+function Areas({ l }: { l: any[] }) {
+  return <div className="card p0 tw"><table><thead><tr><th>地区</th><th className="r">男</th><th className="r">女</th><th className="r">男女比例</th><th className="r">近 7 天来过</th><th className="r">候补</th></tr></thead><tbody>{l.map((a) => <tr key={a.pref}><td className="nw b">{a.pref}</td><td className="r">{a.m}</td><td className="r">{a.f}</td><td className="r">{a.m && a.f ? (a.m / a.f).toFixed(1) + ' : 1' : a.m ? '没有女会员' : a.f ? '没有男会员' : '—'}</td><td className="r">{a.active}</td><td className="r">{a.waiting}</td></tr>)}</tbody></table><p className="mu" style={{ padding: '0 14px 12px' }}>只算现在会出现在推荐里的认证会员，不含暂停资料和认真交往中的人。</p></div>;
 }
 
 const REF: Record<string, string> = { search: '搜索引擎', ai: 'AI 助手', social: '社交平台', direct: '直接打开或来源不明', internal: '站内点击', other: '其他网站' };

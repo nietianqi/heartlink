@@ -85,7 +85,7 @@ public class MmAdminController {
         audit.log(s, "查看客户", c.str("no"));
         Row thread = db.one("select id from threads where user_id=? and kind='mm'", uid);
         List<Row> recs = db.list("select r.*, u.member_no, p.nickname from mm_recs r join users u on u.id=r.target_id join profiles p on p.user_id=u.id where r.contract_id=? order by r.id desc", id);
-        return Json.map("contract", c, "usage", mm.usage(c), "member", cards.full(uid), "recs", recs, "kind", c.str("kind"), "hours", hours(id), "reportDue", reportDue(c), "marriages", marriages.of(id), "codes", db.list("select id,code,note,used,max_uses,active,created_at from invite_codes where contract_id=? order by id desc", id),
+        return Json.map("contract", c, "usage", mm.usage(c), "member", cards.full(uid, uid), "recs", recs, "kind", c.str("kind"), "hours", hours(id), "reportDue", reportDue(c), "marriages", marriages.of(id), "codes", db.list("select id,code,note,used,max_uses,active,created_at from invite_codes where contract_id=? order by id desc", id),
             "logs", db.list("select l.body,l.minutes,l.created_at,s.name staff from mm_logs l left join staff s on s.id=l.staff_id where l.contract_id=? order by l.id desc limit 200", id),
             "threadId", thread == null ? null : thread.lng("id"), "messages", thread == null ? List.of() : chat.staffView(thread.lng("id")), "unpaid", mm.unpaid(c), "settlement", Set.of("cooling", "serving", "paused").contains(c.str("status")) ? mm.settlement(c) : c.get("settlement"),
             "consult", db.one("select slot_at,mode,message,note from mm_consults where user_id=? and status='done' order by id desc limit 1", uid));
@@ -121,7 +121,7 @@ public class MmAdminController {
     public Object candidate(Staff s, @PathVariable long id, @PathVariable long uid) {
         mine(s, id);
         if (!db.exists("select 1 from users where id=? and verified_at is not null and status='open'", uid)) throw ApiException.notFound();
-        return cards.full(uid);
+        return cards.full(uid, uid);
     }
     @GetMapping("/photos/{pid}")
     public ResponseEntity<byte[]> photo(@PathVariable long pid) {

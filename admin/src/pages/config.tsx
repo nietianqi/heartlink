@@ -30,6 +30,8 @@ const SPEC: Record<string, { t: string; sub?: string; fields?: F[] }> = {
   trial: { t: '红娘体验', sub: '1 个月，不自动续约；只限第一次使用红娘服务的会员。', fields: [{ p: 'enabled', l: '开放' }, { p: 'price', l: '价格', u: '日元' }, { p: 'quota', l: '有效推荐', u: '次' }] },
   target: { t: '定向寻偶', sub: '按客户的条件去找人，另有成婚费。只影响新签的合同。', fields: [{ p: 'enabled', l: '开放' }, { p: 'price', l: '月费', u: '日元 / 月' }, { p: 'months', l: '签约期', u: '个月' }, { p: 'quota', l: '每月有效推荐', u: '次' }, { p: 'reportDays', l: '沟通进展', u: '天一次' }, { p: 'successFee', l: '成婚费', u: '日元' }, { p: 'payDays', l: '成婚费付款期限', u: '天', h: '从会员确认成婚那天算起' }, { p: 'refundDays', l: '成婚费退还期限', u: '天', h: '会员确认后，在这个期限内没有登记并分手的，全额退还' }] },
   meetups: { t: '线下活动', sub: '每场的价格和名额在“线下活动”里填；男女同价。', fields: [{ p: 'enabled', l: '在会员端显示' }, { p: 'price', l: '默认价格', u: '日元' }, { p: 'cancelDays', l: '全额退款的取消期限', u: '天前' }, { p: 'pickHours', l: '活动后可以选人', u: '小时内' }, { p: 'pickMax', l: '每人最多选', u: '位' }] },
+  steady: { t: '认真交往', sub: '两个人在聊天里互相确认以后，双方都不再出现在推荐里，任何一方可以随时结束。', fields: [{ p: 'enabled', l: '开放' }, { p: 'checkDays', l: '问候间隔', u: '天', h: '交往期间每隔这些天问候一次，并提醒可以恢复推荐' }] },
+  stories: { t: '幸福故事', sub: '双方同意、审核通过后公开在官网；一篇都没有时，官网不出现这个页面。', fields: [{ p: 'enabled', l: '开放' }, { p: 'minDays', l: '认真交往满多久才能写', u: '天' }] },
   partners: { t: '合作方', fields: [{ p: 'enabled', l: '在会员端显示' }] },
   openPrefs: { t: '开放地区', sub: '只有居住在这些地区的人能注册。' },
   ratio: { t: '男女比例控制', sub: '某一性别超过上限时，新注册的人进入候补名单，比例恢复后按先后顺序邀请。', fields: [{ p: 'enabled', l: '启用' }, { p: 'max', l: '比例上限', u: ': 1' }, { p: 'minBase', l: '启用人数', u: '位认证会员', h: '认证会员达到这个人数后才开始限制' }] },
@@ -77,7 +79,7 @@ export function Config() {
           {S('super')}
           {S('quotas', (d: any, set: any) => <div className="tw"><table className="in"><thead><tr><th>项目</th><th>普通会员</th><th>VIP</th><th>SVIP</th></tr></thead><tbody>{Q.map(([k, l]) => <tr key={k}><td>{l}</td>{['FREE', 'VIP', 'SVIP'].map((p) => <td key={p}><Num v={d[p][k]} min={-1} label={p + l} on={(x) => set(put(d, p + '.' + k, x))} /></td>)}</tr>)}</tbody></table></div>)}
         </>}
-        {tab === 'service' && <div className="halves"><div>{S('invite')}{S('single')}{S('trial')}{S('meetups')}</div><div>{S('mm')}{S('target')}{S('partners')}</div></div>}
+        {tab === 'service' && <div className="halves"><div>{S('invite')}{S('single')}{S('trial')}{S('meetups')}</div><div>{S('mm')}{S('target')}{S('steady')}{S('stories')}{S('partners')}</div></div>}
         {tab === 'recs' && <>
           {S('openPrefs', (d: string[], set: any) => <Chips multi items={Object.entries(dict.prefs).filter(([, x]) => x.length).map(([k]) => [k, k])} value={d} onChange={set} />)}
           {S('ratio')}

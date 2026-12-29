@@ -103,6 +103,9 @@ public class PhotoController {
         ApiException.check(Set.of("full", "card", "thumb").contains(size), "尺寸无效");
         Row p = db.one("select user_id,status,file_key from photos where id=?", id);
         if (p == null || p.lng("userId") != me.id() && (!p.str("status").equals("approved") || !vis.canView(me.id(), p.lng("userId")))) throw ApiException.notFound();
+        // 对方设置了配对后才显示其他照片：没配对时只给第一张
+        if (p.lng("userId") != me.id() && Cards.photosLocked(db.one("select settings from users where id=?", p.lng("userId"))) && !vis.mutual(me.id(), p.lng("userId"))
+            && db.num("select id from photos where user_id=? and status='approved' order by pos,id limit 1", p.lng("userId")) != id) throw ApiException.notFound();
         return jpeg(storage.read(Storage.Bucket.PHOTOS, p.str("fileKey") + "-" + size), 3600);
     }
 

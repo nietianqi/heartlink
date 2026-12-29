@@ -1,6 +1,6 @@
 # HeartLink
 
-面向在日华人的线上婚介 App：会员端 PWA、管理后台（含红娘工作台）和后端服务。功能依据《HeartLink在日华人婚恋App产品需求文档_v1.0》和《HeartLink在日华人婚恋App业务方案_v1.1》。
+面向在日华人的线上婚介 App：会员端 PWA、管理后台（含红娘工作台）和后端服务。功能依据《HeartLink在日华人婚恋App产品需求文档_v1.0》和《HeartLink在日华人婚恋App业务方案_v1.2》。
 
 | 目录 | 内容 |
 |---|---|
@@ -11,6 +11,7 @@
 | `server/src/main/resources/site/` | 公开页面的文字：首页、价格、常见问题、地区页、文章（中文和日文） |
 | `e2e/` | 在浏览器里走主要流程的测试，也用来生成截图和分享图 |
 | `tools/Keys.java` | 生成上线用的密钥 |
+| `deploy/` | 上线用的配置，以及更新、备份、恢复脚本 |
 | `data/` | 本地开发时上传的照片和证件（已加密的证件也在这里），不要提交到代码库 |
 
 ## 本地运行
@@ -109,21 +110,38 @@ npm run e2e
 
 ## 上线
 
+下面按一台 Ubuntu 24.04 服务器来写，需要的文件都在 `deploy/` 里：
+
+| 文件 | 用途 |
+|---|---|
+| `app.env.example` | 程序的环境变量 |
+| `heartlink.service` | 开机启动，出错自动重启 |
+| `nginx.conf` | HTTPS、域名跳转、转发到程序，后台只允许指定的 IP |
+| `mysql.cnf` `setup.sql` | 数据库设置，建库和账号 |
+| `release.sh` | 更新程序：先备份，新版本启动不了就换回旧版本 |
+| `backup.sh` `heartlink-backup.timer` `backup.env.example` | 每天凌晨 3:30 备份并加密，保留 14 天 |
+| `restore.sh` | 把备份恢复到新的数据库里，不影响正在使用的数据 |
+
 ### 1. 准备
 
-- 一台装有 Java 21 的服务器，一个 MySQL 8.4 数据库，两个域名（会员端、后台）和 HTTPS 证书。
+- 服务器建议 4 GB 以上内存，安装 Java 21（`openjdk-21-jre-headless`）、MySQL 8.4、nginx、certbot（加 `python3-certbot-nginx`）、curl。
+- 两个域名（会员端、后台），都指向这台服务器。防火墙只开放 80、443 和 SSH。
 - Stripe 账号（信用卡）、Twilio 账号（短信）、SMTP 发信服务。
 - 运行 `java tools/Keys.java` 生成密钥，保存到密码管理工具。
 
-> `APP_SECRET` 丢失后，手机号、邮箱和证件图片都无法解密。请和数据库分开备份。
+> `APP_SECRET` 丢失后，手机号、邮箱和图片都无法解密。备份里没有它，请单独保存。
 
-### 2. 构建
+### 2. 打包
+
+在自己的电脑上，`app` 目录里运行：
 
 ```powershell
-npm ci; npm run build; cd server; .\mvnw.cmd package
+npm ci; npm run build; cd server; .\mvnw.cmd package; cd ..
 ```
 
-需要部署的是 `server/target/heartlink-server.jar`、`web/dist`、`admin/dist`。
+```powershell
+tar -czf heartlink.tar.gz server/target/heartlink-server.jar web/dist admin/dist deploy
+```
 
 ### 3. 环境变量
 
@@ -136,6 +154,7 @@ npm ci; npm run build; cd server; .\mvnw.cmd package
 | `ADMIN_LOGIN` `ADMIN_PASSWORD` | 首次启动时创建第一个管理员（密码至少 10 位）。登录并绑定两步验证后删除 `ADMIN_PASSWORD` |
 | `WEB_DIR` `ADMIN_DIR` `STORAGE_DIR` | 两个前端目录和上传文件目录 |
 | `FORWARD_HEADERS=native` | 放在反向代理后面时必填，否则所有人会共用一个访问频率上限 |
+| `SERVER_ADDRESS=127.0.0.1` | 两个端口都只在本机监听，外面只能经过反向代理访问 |
 | `PAY_PROVIDER=stripe` `STRIPE_SECRET` `STRIPE_PUBLISHABLE` `STRIPE_WEBHOOK_SECRET` `STRIPE_PRODUCT` | 必填，否则不能启动。Webhook 地址是 `https://会员端域名/api/pay/stripe/webhook` |
 | `SMS_PROVIDER=twilio` `TWILIO_SID` `TWILIO_TOKEN` `TWILIO_FROM` | 必填，否则不能启动。短信 |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `MAIL_FROM` | 邮件 |
@@ -149,15 +168,70 @@ Stripe Webhook 需要订阅：`invoice.paid`、`invoice.payment_failed`、`payme
 
 MySQL 需要设置 `log_bin_trust_function_creators=1`（创建“操作日志不可修改”的触发器时使用）和 `default-time-zone=+09:00`。`docker-compose.yml` 里有两项只为提速的参数，生产环境不要照搬。
 
-### 4. 启动
+### 4. 第一次安装
+
+把 `heartlink.tar.gz` 传到服务器，在服务器上运行。`nano` 打开的文件都要改：填密码、密钥、域名和允许访问后台的 IP。
 
 ```
-java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
+tar -xzf heartlink.tar.gz deploy
+sudo useradd --system --no-create-home heartlink
+sudo install -d -o heartlink -g heartlink -m 700 /var/lib/heartlink /var/lib/heartlink/files
+sudo install -d -m 700 /etc/heartlink
+
+# 数据库
+sudo cp deploy/mysql.cnf /etc/mysql/mysql.conf.d/heartlink.cnf
+sudo systemctl restart mysql
+nano deploy/setup.sql
+sudo mysql < deploy/setup.sql
+
+# 设置
+sudo install -m 600 deploy/app.env.example /etc/heartlink/app.env
+sudo install -m 600 deploy/backup.env.example /etc/heartlink/backup.env
+sudo nano /etc/heartlink/app.env
+sudo nano /etc/heartlink/backup.env
+sudo sh -c 'umask 077; openssl rand -base64 48 > /etc/heartlink/backup.key'
+
+# 启动程序
+sudo cp deploy/heartlink.service deploy/heartlink-backup.service deploy/heartlink-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo bash deploy/release.sh heartlink.tar.gz
+sudo systemctl enable heartlink
+sudo systemctl enable --now heartlink-backup.timer
+
+# HTTPS
+sudo certbot certonly --nginx --deploy-hook "systemctl reload nginx" -d example.jp -d www.example.jp -d admin.example.jp
+nano deploy/nginx.conf
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/heartlink
+sudo ln -s /etc/nginx/sites-available/heartlink /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-会员端监听 8180，后台监听 8181。两个端口都不要直接对外开放，由反向代理转发，代理要支持 WebSocket（`/ws`）。后台域名建议再加 IP 限制或 VPN。
+`/etc/heartlink/backup.key` 是备份的加密口令，也要保存到密码管理工具。
 
-`/api/health` 在启动完成并且能连上数据库时返回 200，否则返回 503，可以给负载均衡和监控使用。
+程序只在本机监听 8180（会员端）和 8181（后台），由 nginx 转发。`/api/health` 在启动完成并且能连上数据库时返回 200，否则返回 503，可以给监控使用。
+
+**以后更新**：重新打包，传到服务器后运行 `sudo bash /opt/heartlink/current/deploy/release.sh heartlink.tar.gz`。
+
+**看日志**：`journalctl -u heartlink`，或 `/var/log/heartlink/app.log`。
+
+### 备份和恢复
+
+- 备份包括数据库和会员照片。证件图像、自拍和证明文件**不在备份里**，因为隐私政策写明审核后按期删除。
+- 只存在本机的备份，会和服务器一起坏掉。请在 `backup.env` 的 `OFFSITE_CMD` 里填写同步到别处的命令，在 `ALERT_CMD` 里填写失败时的通知。
+- 每个月试一次恢复：
+
+```
+sudo bash /opt/heartlink/current/deploy/restore.sh
+sudo bash /opt/heartlink/current/deploy/restore.sh 20261229-033000
+```
+
+第一条列出现有的备份，第二条恢复到新的数据库和目录，并显示会员、消息和订单的数量。试完后删掉新建的数据库和目录。
+
+**恢复以后**（真的切换到备份时）：
+
+1. 在 Stripe 后台核对备份时间以后的付款、退款和取消，补到系统里，或者退款。
+2. 备份时间以后注销的会员会重新出现，要按记录再次注销。所以注销申请的记录最好在别处也留一份。
+3. 证件正在审核的会员要重新上传，请通知他们。
 
 ### 5. 开放前检查
 
@@ -166,7 +240,7 @@ java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
 3. 完成 PRD 里要求的网络异性介绍业届出，并在后台填写编号。
 4. 用 Stripe 测试环境走一遍：购买、续费失败、取消、退款。
 5. 用真实手机确认能收到短信、邮件和推送。
-6. 设置每天备份数据库和 `STORAGE_DIR`，并试一次恢复。
+6. 确认每天的备份在运行（`systemctl list-timers`），已经同步到别处，并试一次恢复。
 7. 完成下面“搜索引擎”里的提交步骤。
 
 ## 搜索引擎
@@ -177,7 +251,7 @@ java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
 
 ### 上线时要做的
 
-1. 只用一个域名对外。在反向代理上把 `http://` 和另一个域名（带或不带 `www`）用 301 跳转到 `BASE_URL`，并打开 HTTP/2 和 Brotli。
+1. 只用一个域名对外。`deploy/nginx.conf` 已经写好从 `http://` 和 `www` 的 301 跳转，并打开了 HTTP/2。
 2. 在 [Google Search Console](https://search.google.com/search-console) 和 [Bing Webmaster Tools](https://www.bing.com/webmasters) 添加网站，把验证码填到 `SEO_GOOGLE`、`SEO_BING`，重启后完成验证，再提交 `https://会员端域名/sitemap.xml`。
 3. 需要百度流量时，在百度搜索资源平台做同样的事（`SEO_BAIDU`）。服务器在日本、没有中国 ICP 备案的网站，百度收录通常较慢。
 4. 在后台填写经营者信息。没填写时，“关于我们”和特商法表记会写明尚未公布，也不会输出公司的结构化数据。
@@ -193,7 +267,7 @@ java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
 
 ## 收费和增长功能
 
-业务方案 v1.1 里的功能都可以在后台“内容与配置”里单独打开或关闭。下面是第一次启动时的状态：
+业务方案里的功能都可以在后台“内容与配置”里单独打开或关闭。下面是第一次启动时的状态：
 
 | 功能 | 开始时 | 在哪里改 |
 |---|---|---|
@@ -205,6 +279,8 @@ java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
 | 单次牵线 | 开。付费功能关着时免费试做，最多 30 次 | 内容与配置 › 红娘、邀请和活动 |
 | 红娘体验、定向寻偶 | 关 | 内容与配置 › 红娘、邀请和活动 |
 | 线下活动、合作方 | 关 | 内容与配置 › 红娘、邀请和活动 |
+| 认真交往：双方确认后都退出推荐 | 开 | 内容与配置 › 红娘、邀请和活动 |
+| 幸福故事：双方同意、审核通过后公开 | 开。没有公开的故事时，官网上不出现这一页 | 内容与配置 › 红娘、邀请和活动；审核在“幸福故事” |
 
 完整的演示数据（`SEED=full`）会把这些功能全部打开，方便查看。
 
@@ -214,14 +290,15 @@ java -Dfile.encoding=UTF-8 -jar heartlink-server.jar
 
 - 没有自动人脸检测、证件识别和 eKYC，照片和证件由审核员人工判断。
 - Stripe、Twilio、SMTP 的代码已写好，但没有用真实账号测试过。
+- `deploy/` 里的备份、恢复和更新脚本在本机的容器里测试过，生产模式也启动过。`nginx.conf`、systemd 配置和上面的安装步骤还没有在真实服务器上跑过。
 - 实时消息只支持单台服务器。要用多台时，需要先加入消息中间件。
 - 上传文件存在服务器磁盘上，没有接对象存储。
 - 单身、学历和收入证明由审核员人工核对，没有向开具的机关查询真假。
 - 没有繁体中文。没有视频通话。
 - Stripe 更改续费时长（1、3、6 个月之间）的代码没有用真实账号验证过。
-- 地区页只有中文。日文文章有三篇，其他文章只有中文。
+- 地区页只有中文。日文文章有五篇，其他文章只有中文。
 - 日文由程序开发时翻译，正式上线前请母语者再看一遍，法律文本由律师确认。
-- 公开页面里的人数、手续和法规是 2026 年 12 月 25–26 日核对的，之后要有人定期更新。
+- 公开页面里的人数、手续和法规是 2026 年 12 月 25–29 日核对的，之后要有人定期更新。
 
 ## 开发时补充的规则
 
@@ -247,6 +324,9 @@ PRD 没有写明，开发时先按下面处理，需要产品确认。大部分�
 | 价值观问答 | 12 题，都可以不答。两个人共同答过 6 题以上才显示相同的比例，不显示对方选了什么 |
 | 想见面 | 只有两个人都点了才告诉双方 |
 | 约见面 | 聊过天才能提，时间在 1 小时以后、60 天以内。同时只能有一个约定。前一天 18:00 提醒，第二天 12:00 问感受，感受只有自己能看到 |
+| 认真交往 | 配对以后，一方提出、另一方同意才开始，之后两个人都不再被推荐，也不能喜欢别人、参加活动或请红娘牵线。任何一方可以随时结束。每 30 天问候一次 |
+| 第一张以外的照片 | 会员可以设成配对后才显示，免费。第一张始终公开 |
+| 幸福故事 | 认真交往满 30 天才能写，60–1000 字。称呼自己起，不显示照片。双方同意、审核通过才公开，任何一方可以随时撤下。注销以后故事保留，可以找客服撤下 |
 | 单次牵线 | 对方 3 天内回复，发起人 3 天内付款。每人同时最多 3 个，同一个人 90 天内不能再问。发起人在见面时间定好前取消全额退款，定好后不退 |
 | 定向寻偶 | 每月 3 次有效推荐。成婚费在确认成婚后 14 天内付 |
 | 站外人选的邀请码 | 有效 30 天，只能用 1 次。本人注册并完成年龄确认后才能推荐 |

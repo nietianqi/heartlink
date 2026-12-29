@@ -13,7 +13,7 @@ const two = (n: number) => String(n).padStart(2, '0');
 const local = (t: number) => { const d = new Date(t + 9 * 3600e3); return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}T${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
 
 /** 聊天页顶部的约见面：想见面 → 提议 → 约好 → 见面后的感受。 */
-export function MeetBar({ id, d, name, onChange }: { id: number; d: any; name: string; onChange: () => Promise<void> }) {
+export function MeetBar({ id, d, name, onChange, onSteady }: { id: number; d: any; name: string; onChange: () => Promise<void>; onSteady?: () => void }) {
   const { fail, toast } = useApp(), [b, run] = useBusy(), [m, setM] = useState<'' | 'new' | 'off' | 'intro'>(''), t: Meet = d.meet, p = t.plan;
   const act = (path: string, body?: unknown, say?: string) => run(async () => { try { await api.post(path, body); if (say) toast(say); setM(''); } catch (e) { fail(e); } await onChange(); });
   const share = async () => {
@@ -22,7 +22,7 @@ export function MeetBar({ id, d, name, onChange }: { id: number; d: any; name: s
   };
   const line = p && <><b>{mdw(p.at)}</b> · {label('dateKind', p.kind)} · {p.place}{p.text && <span className="mu"><br />{p.text}</span>}</>;
   const bar = !p ? (
-    !d.started ? null : t.both ? <div className="meet"><Ico n="cal" s={18} /><span className="tx">你们都想见面</span><button className="btn pri s" onClick={() => setM('new')}>约时间地点</button></div>
+    !d.started ? null : t.both ? <div className="meet"><Ico n="cal" s={18} /><span className="tx">你们都想见面</span>{onSteady && <button className="link sm" onClick={onSteady}>确定交往</button>}<button className="btn pri s" onClick={() => setM('new')}>约时间地点</button></div>
       : <div className="meet"><Ico n="cal" s={18} /><span className="tx">{t.want ? '已记下你想见面，对方也想时会告诉你们' : '聊得来的话，可以试试约见面'}</span>{t.want ? <button className="link sm" disabled={b} onClick={() => act(`/threads/${id}/meet`, { want: false })}>取消</button> : <button className="btn sec s" onClick={() => setM('intro')}>想见面</button>}</div>
   ) : p.status === 'proposed' ? (
     <div className="meet card2"><Ico n="cal" s={18} /><div className="tx"><div className="mu xs">{p.mine ? '你的提议，等对方回复' : `${name}想约你见面`}</div>{line}</div>

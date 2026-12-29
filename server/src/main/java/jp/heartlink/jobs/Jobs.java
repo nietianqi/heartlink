@@ -34,13 +34,14 @@ public class Jobs {
     private final Meetups meetups;
     private final ChatService chat;
     private final DatePlans dates;
+    private final Steady steady;
     private final Notifier notifier;
     private final Outbox outbox;
     private final Storage storage;
     private final Site site;
 
-    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, Singles singles, Marriages marriages, Meetups meetups, ChatService chat, DatePlans dates, Notifier notifier, Outbox outbox, Storage storage, Site site) {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.singles = singles; this.marriages = marriages; this.meetups = meetups; this.chat = chat; this.dates = dates; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
+    public Jobs(Db db, AppClock clock, Cfg cfg, AppProps props, RecService recs, LikeService likes, Waitlist waitlist, AccountService accounts, Billing billing, MmService mm, Singles singles, Marriages marriages, Meetups meetups, ChatService chat, DatePlans dates, Steady steady, Notifier notifier, Outbox outbox, Storage storage, Site site) {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.recs = recs; this.likes = likes; this.waitlist = waitlist; this.accounts = accounts; this.billing = billing; this.mm = mm; this.singles = singles; this.marriages = marriages; this.meetups = meetups; this.chat = chat; this.dates = dates; this.steady = steady; this.notifier = notifier; this.outbox = outbox; this.storage = storage; this.site = site;
     }
 
     private interface Task { void run() throws Exception; }
@@ -84,6 +85,7 @@ public class Jobs {
         daily("marriage-fee", LocalTime.of(12, 0), today, marriages::remind);
         daily("date-reminder", LocalTime.of(18, 0), today, dates::remind);
         daily("date-after", LocalTime.of(12, 0), today, dates::after);
+        daily("steady-check", LocalTime.of(12, 0), today, steady::check);
         safe("review-alert", this::reviewAlert);
     }
 

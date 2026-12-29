@@ -1,0 +1,10 @@
+# /etc/systemd/system/heartlink-backup.service
+[Unit]
+Description=HeartLink backup
+After=mysql.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/heartlink/current/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

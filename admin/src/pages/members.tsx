@@ -31,7 +31,7 @@ function Detail({ d, reload }: { d: any; reload: () => Promise<void> }) {
   const limited = d.restrict > 0 && (!d.restrictUntil || Date.parse(d.restrictUntil) > Date.now()), gone = ['deleted', 'deleting'].includes(d.status);
   const doit = (action: string, ok: string) => async (note: string) => act(async () => { await api.post(`/members/${d.id}/action`, { action, note, blockIds: action === 'ban', notifyPeers: action === 'ban' }); await reload(); }, ok);
   return (
-    <Page t={<>{p?.nickname ?? '未命名'} <span className="mu" style={{ fontSize: 15 }}>{d.no}</span></>} sub={<><St m={USTAT} v={d.status} /> {limited && <Tag c="a">限制中</Tag>} {d.paused && <Tag>已暂停资料</Tag>} {d.plan !== 'FREE' && <Tag c="p">{d.plan}</Tag>}</>}
+    <Page t={<>{p?.nickname ?? '未命名'} <span className="mu" style={{ fontSize: 15 }}>{d.no}</span></>} sub={<><St m={USTAT} v={d.status} /> {limited && <Tag c="a">限制中</Tag>} {d.paused && <Tag>已暂停资料</Tag>} {d.steady && <Tag c="g">认真交往中</Tag>} {d.plan !== 'FREE' && <Tag c="p">{d.plan}</Tag>}</>}
       e={can(me, 'reviewer') && !gone && <>
         {limited ? <button className="btn sec s" onClick={() => setAsk('unrestrict')}>解除限制</button> : d.status === 'open' && <button className="btn sec s" onClick={() => setAsk('restrict')}>限制 7 天</button>}
         {d.status === 'open' && <button className="btn sec s" onClick={() => setAsk('reset')}>重置资料</button>}

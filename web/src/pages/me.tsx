@@ -15,7 +15,7 @@ import { PaySheet } from './discover';
 export function MePage() {
   const { me, pub } = useApp(), b = me.badges, beta = me.plan?.beta, t = me.plan?.tier, [p] = useLoad(() => api.get('/profile')), browse = me.stage === 'active' || me.stage === 'need_age', [info, setInfo] = useState<'' | 'age' | 'live'>('');
   const cert: [string, string, boolean, string][] = [['age', '年龄确认', b.age, b.age ? '' : '/age'], ['live', '真人认证', b.live, b.age ? '' : '/age'], ['single', '单身证明', b.single, '/certs'], ['education', '学历认证', b.edu, '/certs'], ['income', '收入认证', b.income, '/certs']];
-  const quick = ([['/mm', 'mm', '红娘服务', true], ['/events', 'cal', '线下活动', pub.meetups.enabled], ['/invite', 'gift', '邀请朋友', pub.invite.enabled && me.verified], ['/partners', 'shop', '生活服务', pub.partners.enabled], ['/values', 'heart', '价值观问答', true], ['/likes?tab=visitors', 'eye', '谁看过我', true]] as [string, string, string, boolean][]).filter((x) => x[3]);
+  const quick = ([['/mm', 'mm', '红娘服务', true], ['/events', 'cal', '线下活动', pub.meetups.enabled], ['/invite', 'gift', '邀请朋友', pub.invite.enabled && me.verified], ['/partners', 'shop', '生活服务', pub.partners.enabled], ['/values', 'heart', '价值观问答', true], ['/story', 'edit', '我们的故事', me.steady && pub.stories.enabled], ['/likes?tab=visitors', 'eye', '谁看过我', true]] as [string, string, string, boolean][]).filter((x) => x[3]);
   return (
     <div className="col mid">
       <Head title="我的" big right={<Link className="ib" to="/notices" aria-label={`通知，${me.unread.notices} 条未读`} style={{ position: 'relative' }}><Ico n="bell" s={24} />{me.unread.notices > 0 && <span className="dot" style={{ left: 22, marginLeft: 0 }}>{me.unread.notices}</span>}</Link>} />
@@ -121,7 +121,7 @@ export function EditProfile() {
 
 /** P02 设置与隐私 */
 export function SettingsPage() {
-  const { me, pub, reload, fail, toast } = useApp(), st = me.settings, out = useLogout(), [m, setM] = useState<'' | 'vis' | 'pause' | 'out' | 'svip' | 'city' | 'lang'>(''), [push, setPush] = useState<PushState>('off'), svip = me.plan?.tier === 'SVIP';
+  const { me, pub, reload, fail, toast } = useApp(), st = me.settings, out = useLogout(), [m, setM] = useState<'' | 'vis' | 'photos' | 'pause' | 'out' | 'svip' | 'city' | 'lang'>(''), [push, setPush] = useState<PushState>('off'), svip = me.plan?.tier === 'SVIP';
   useEffect(() => { pushState(pub.vapid).then(setPush).catch(() => {}); }, [pub.vapid]);
   const put = async (b: any) => { try { await api.put('/settings', b); await reload(); } catch (e) { fail(e); } };
   const togglePush = async (v: boolean) => { try { if (v) { if (!(await enablePush(pub.vapid))) toast('没有开启。可以在浏览器设置里允许通知', true); } else await disablePush(); } catch (e) { fail(e); } setPush(await pushState(pub.vapid)); };
@@ -133,6 +133,7 @@ export function SettingsPage() {
       <div className="pad"><div className="halves eq"><div>
       <Group t="隐私">
       <Row onClick={() => setM('vis')} e={st.visibility === 'all' ? '所有认证会员' : '仅我喜欢的人'}>资料可见范围</Row>
+      <Row onClick={() => setM('photos')} e={st.photos === 'matched' ? '配对后显示' : '全部显示'}>第一张以外的照片</Row>
       {line('隐身浏览', svip ? <Switch label="隐身浏览" on={st.stealth} onChange={(v) => put({ stealth: v })} /> : <button onClick={() => setM('svip')}><Lock t="SVIP" /></button>, '看别人资料时不留下记录')}
       <Row onClick={() => (svip ? setM('city') : setM('svip'))} e={svip ? L(st.travelPref) || '未开启' : <Lock t="SVIP" />}>切换城市</Row>
       <Row to="/settings/companies" e={st.companyCount ? st.companyCount + ' 家' : ''}>不让这些公司的人看到我</Row>
@@ -160,6 +161,7 @@ export function SettingsPage() {
       <Link className="btn txt badt" style={{ marginTop: 14 }} to="/settings/delete">注销账号</Link><p className="mu xs c" style={{ marginTop: 4 }}>注销后 7 天内可以撤回；有效订阅须先取消自动续费。</p>
       </div></div></div>
       {m === 'vis' && <Sheet title="谁可以看到我的资料" onClose={() => setM('')}><div role="radiogroup" style={{ marginTop: 12 }}>{[['all', '所有认证会员', '会出现在合适的人的推荐里'], ['liked', '仅我喜欢的人', '不会出现在别人的推荐里，只有你喜欢过的人能看到']].map(([k, t, d]) => <button key={k} className="opt" role="radio" aria-checked={st.visibility === k} onClick={async () => { await put({ visibility: k }); setM(''); }}><span className="rad" /><span><b>{t}</b><br /><span className="mu">{d}</span></span></button>)}</div></Sheet>}
+      {m === 'photos' && <Sheet title="第一张以外的照片" onClose={() => setM('')}><div role="radiogroup" style={{ marginTop: 12 }}>{[['all', '全部显示', '能看到你资料的人，都能看到全部照片'], ['matched', '配对后显示', '没有互相喜欢的人只能看到第一张；红娘介绍的，双方同意见面后可以看']].map(([k, t, d]) => <button key={k} className="opt" role="radio" aria-checked={st.photos === k} onClick={async () => { await put({ photos: k }); setM(''); }}><span className="rad" /><span><b>{t}</b><br /><span className="mu">{d}</span></span></button>)}</div><p className="mu xs">第一张照片一直显示。担心被熟人看到时，还可以设置“仅我喜欢的人”可见，或指定不让哪些公司的人看到。</p></Sheet>}
       {m === 'lang' && <Sheet title="界面语言" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>第一次打开时按手机或浏览器的语言选择。通知和邮件也用这里选的语言；会员自己写的内容不翻译。</p><Chips items={[['zh', '中文'], ['ja', '日本語']]} value={lang} onChange={(v) => (v === lang ? setM('') : setLang(v))} /></Sheet>}
       {m === 'city' && <Sheet title="切换城市" onClose={() => setM('')}><p className="mu" style={{ margin: '4px 0 12px' }}>选择后，从明天起按这个地区推荐。你的资料仍显示真实居住地。</p><Chips items={[['', '不切换'], ...words(pub.openPrefs)]} value={st.travelPref ?? ''} onChange={async (v) => { await put({ travelPref: v || null }); setM(''); }} /></Sheet>}
       {m === 'svip' && <PaySheet title="这是 SVIP 权益" text="开通 SVIP 后，可以隐身浏览、切换城市、查看消息是否已读，每天还有精选推荐。" onClose={() => setM('')} />}
@@ -214,6 +216,7 @@ export function DeletePage() {
   if (!k) return <Loading />;
   const send = () => run(async () => { setE(''); try { setR(await api.post('/account/delete-otp')); setStep(2); setC(''); start(60); } catch (x) { setE((x as Error).message); } });
   const del = (v: string) => run(async () => { try { const x = await api.post('/account/delete', { reasons: rs, code: v }); toast(`账号将在 ${mdhm(x.deleteAt)} 删除，之前登录可以撤回`); nav('/', { replace: true }); await reload(); } catch (x) { setC(''); setE((x as Error).message); } });
+  if (k.marriage && !k.contract) return <div className="col"><Head title="注销账号" back /><Empty icon="warn" tone="a" title="成婚费还没有付"><p>{`按照合同，还有成婚费 ${k.marriage.fee.toLocaleString()} 日元没有付。付款后就能注销；记录不对时，请联系红娘。`}</p><Link className="btn pri" to="/mm">去红娘页</Link></Empty></div>;
   if (k.subscription || k.contract) return <div className="col"><Head title="注销账号" back /><Empty icon="warn" tone="a" title={k.contract ? '红娘服务合同还在生效' : '请先取消自动续费'}><p>{k.contract ? `合同 ${k.contract.no} 解约后才能注销，多付的费用会按规则退还。` : `你的 ${k.subscription.plan} 会员还在自动续费。先取消续费，再注销账号，避免继续扣款。`}</p><Link className="btn pri" to={k.contract ? '/mm' : '/membership'}>{k.contract ? '查看合同' : '去会员管理'}</Link></Empty></div>;
   return (
     <div className="col"><Head title="注销账号" back={step === 2 ? () => setStep(1) : true} />

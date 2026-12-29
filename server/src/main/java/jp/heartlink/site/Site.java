@@ -2,6 +2,7 @@ package jp.heartlink.site;
 
 import jakarta.servlet.http.*;
 import jp.heartlink.common.*;
+import jp.heartlink.member.Stories;
 import org.slf4j.*;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -29,7 +30,7 @@ public class Site {
 
     /** App 自己的页面（需要登录或只在 App 里有意义），不收录。和 web/src/main.tsx 的路由保持一致，SiteTest 会核对。 */
     static final Pattern APP = Pattern.compile("/(login/(sms|email)|onboarding|progress|age|u/\\d+|filters|likes|chat(/\\d+)?|support|plans|checkout/\\w+|membership|card/return|dev/card"
-        + "|mm(/book|/rec/\\d+|/contract/\\d+|/single/\\d+)?|invite(/[A-Za-z0-9-]+)?|events(/\\d+(/people)?)?|partners|me(/edit)?|certs|values|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
+        + "|mm(/book|/rec/\\d+|/contract/\\d+|/single/\\d+)?|story|invite(/[A-Za-z0-9-]+)?|events(/\\d+(/people)?)?|partners|me(/edit)?|certs|values|notices|settings(/companies|/blocks|/delete|/contact/\\w+)?|install|safety(/appeal)?)");
     private static final Pattern BOT = Pattern.compile("(?i)bot|crawl|spider|slurp|preview|fetch|headless|lighthouse|monitor|python|curl|wget|java|go-http|facebookexternalhit|^$");
     private static final Pattern IF = Pattern.compile("\\{\\{if (\\w+)}}(.*?)(?:\\{\\{else}}(.*?))?\\{\\{end}}", Pattern.DOTALL);
     private static final Pattern VAR = Pattern.compile("\\{\\{([^{}]+)}}");
@@ -51,13 +52,14 @@ public class Site {
     private final Cfg cfg;
     private final AppProps props;
     private final Events events;
+    private final Stories stories;
     private final String base, css;
     private final Map<String, Page> pages = new LinkedHashMap<>();
     private volatile Map<String, LocalDate> modified = Map.of();
     private volatile long refreshedAt;
 
-    public Site(Db db, AppClock clock, Cfg cfg, AppProps props, Events events) throws IOException {
-        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.events = events;
+    public Site(Db db, AppClock clock, Cfg cfg, AppProps props, Events events, Stories stories) throws IOException {
+        this.db = db; this.clock = clock; this.cfg = cfg; this.props = props; this.events = events; this.stories = stories;
         base = props.baseUrl().replaceAll("/+$", "");
         css = text("/site/site.css").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("\\s*\\n\\s*", "");
         List<Page> l = new ArrayList<>();
@@ -122,7 +124,7 @@ public class Site {
             }
         }
         Page p = pages.get(path);
-        if (p == null) return false;
+        if (p == null || !shown(p)) return false;
         if (path.equals("/")) {
             s.setHeader("Vary", "Cookie");
             if (inApp(q)) return false; // 已登录或从桌面图标打开：进入 App
@@ -143,7 +145,13 @@ public class Site {
     }
 
     /** 同一页的另一种语言；没有时返回 null。 */
-    private Page other(Page p) { return pages.get(new Page(p.ja() ? "zh" : "ja", p.path, "", "", "", "", "", "", null, null, null, 0, "").url()); }
+    private Page other(Page p) {
+        Page x = pages.get(new Page(p.ja() ? "zh" : "ja", p.path, "", "", "", "", "", "", null, null, null, 0, "").url());
+        return x == null || !shown(x) ? null : x;
+    }
+
+    /** 还没有真实的会员故事时，故事页不存在：不给空页面，也不编内容。 */
+    public boolean shown(Page p) { return !p.type.equals("stories") || !stories.published(p.lang).isEmpty(); }
 
     /**
      * 从站外打开时，要不要换到另一种语言：先看以前选过的语言，没选过再看浏览器（跟随系统）的首选语言。
@@ -224,7 +232,7 @@ public class Site {
     /** 注册时带来的落地页地址，只接受确实存在的公开页面。 */
     public String origin(String from) { return from != null && pages.containsKey(from) ? from : null; }
     public String nameOf(String url) { Page p = pages.get(url); return p == null ? url : p.path.equals("/") ? (p.ja() ? "首页（日文）" : "首页") : p.name + (p.ja() ? "（日文）" : ""); }
-    public Collection<Page> pages() { return pages.values(); }
+    public Collection<Page> pages() { return pages.values().stream().filter(this::shown).toList(); }
 
     // ---------------------------------------------------------------- 给搜索引擎的文件
     /** 默认只有正式环境允许收录，避免测试站和正式站内容重复。 */
@@ -237,7 +245,7 @@ public class Site {
     private String sitemap() {
         refresh(false);
         StringBuilder x = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
-        for (Page p : pages.values()) {
+        for (Page p : pages.values()) if (shown(p)) {
             x.append("<url><loc>").append(abs(p.url())).append("</loc><lastmod>").append(modified.get(p.url())).append("</lastmod>");
             alternates(p).forEach((k, v) -> x.append("<xhtml:link rel=\"alternate\" hreflang=\"").append(k).append("\" href=\"").append(v).append("\"/>"));
             x.append("</url>\n");
@@ -260,7 +268,7 @@ public class Site {
     private Map<String, String> alternates(Page p) {
         Page zh = pages.get(p.path), ja = pages.get(p.path.equals("/") ? "/ja" : "/ja" + p.path);
         Map<String, String> m = new LinkedHashMap<>();
-        if (zh != null && ja != null) { m.put("zh-Hans", abs(zh.url())); m.put("ja", abs(ja.url())); m.put("x-default", abs(zh.url())); }
+        if (zh != null && ja != null && shown(zh) && shown(ja)) { m.put("zh-Hans", abs(zh.url())); m.put("ja", abs(ja.url())); m.put("x-default", abs(zh.url())); }
         return m;
     }
 
@@ -287,7 +295,7 @@ public class Site {
         String key = props.seo().indexnow();
         if (key.isEmpty() || !indexable() || !props.https()) return;
         refresh(true);
-        List<Row> rows = db.list("select path, hash from site_pages where announced_hash is null or announced_hash<>hash").stream().filter(r -> pages.containsKey(r.str("path"))).toList();
+        List<Row> rows = db.list("select path, hash from site_pages where announced_hash is null or announced_hash<>hash").stream().filter(r -> pages.containsKey(r.str("path")) && shown(pages.get(r.str("path")))).toList();
         if (rows.isEmpty()) return;
         String body = Json.str(Json.map("host", URI.create(base).getHost(), "key", key, "keyLocation", base + "/" + key + ".txt", "urlList", rows.stream().map(r -> abs(r.str("path"))).toList()));
         try (HttpClient c = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
@@ -299,6 +307,7 @@ public class Site {
     }
 
     // ---------------------------------------------------------------- 正文里的变量
+    private boolean flag(Page p, String k) { return k.equals("stories") ? !stories.published(p.lang).isEmpty() : flag(k); }
     private boolean flag(String k) {
         return switch (k) {
             case "billing" -> cfg.b("billing.enabled");
@@ -311,7 +320,7 @@ public class Site {
     }
 
     private String fill(Page p, String s) {
-        s = IF.matcher(s).replaceAll(m -> Matcher.quoteReplacement(flag(m.group(1)) ? m.group(2) : Objects.toString(m.group(3), "")));
+        s = IF.matcher(s).replaceAll(m -> Matcher.quoteReplacement(flag(p, m.group(1)) ? m.group(2) : Objects.toString(m.group(3), "")));
         return VAR.matcher(s).replaceAll(m -> Matcher.quoteReplacement(value(p, m.group(1).strip())));
     }
 
@@ -335,6 +344,7 @@ public class Site {
             case "photoHours" -> String.valueOf(cfg.i("review.photoHours"));
             case "ageHours" -> String.valueOf(cfg.i("review.ageHours"));
             case "email" -> esc(cfg.s("seller.email"));
+            case "storyDays" -> String.valueOf(cfg.i("stories.minDays"));
             case "prefs" -> cfg.strings("openPrefs").stream().map(x -> esc(p.ja() ? prefJa(x) : x)).collect(Collectors.joining("、"));
             default -> throw new IllegalArgumentException(p.url() + " 里有未知变量 " + k);
         };
@@ -348,6 +358,7 @@ public class Site {
     private String block(Page p, String name) {
         boolean ja = p.ja();
         if (name.startsWith("pick ")) return Arrays.stream(name.substring(5).split(" ")).map(x -> card(pick(p, x), "<span>" + esc(pick(p, x).desc) + "</span>")).collect(Collectors.joining("", "<ul class=\"cards\">", "</ul>"));
+        if (name.startsWith("stories")) return tales(p, name.equals("stories") ? 100 : Integer.parseInt(name.substring(8)));
         return switch (name) {
             // 欢迎页的三条说明，后台可改
             case "points" -> cfg.maps("welcome.points").stream().map(x -> "<li><b>" + esc((String) x.get("title")) + "</b><span>" + esc((String) x.get("text")) + "</span></li>").collect(Collectors.joining("", "<ul class=\"points\">", "</ul>"));
@@ -359,6 +370,21 @@ public class Site {
             case "company" -> company(ja);
             default -> throw new IllegalArgumentException(p.url() + " 里有未知区块 " + name);
         };
+    }
+
+    /** 会员写的故事，原文显示。称呼和正文都是会员写的，必须转义。 */
+    private String tales(Page p, int max) {
+        boolean ja = p.ja();
+        StringBuilder b = new StringBuilder("<div class=\"tales\">");
+        for (Row s : stories.published(p.lang).stream().limit(max).toList()) {
+            LocalDate d = s.date("metOn");
+            b.append("<article><h3>").append(esc(s.str("title"))).append("</h3><p class=\"by\">").append(esc(s.str("names")));
+            if (s.has("pref")) b.append(ja ? "（" + esc(prefJa(s.str("pref"))) + "）" : "（" + esc(s.str("pref")) + "）");
+            b.append(ja ? "　" + d.getYear() + "年" + d.getMonthValue() + "月にマッチング" : "　" + d.getYear() + " 年 " + d.getMonthValue() + " 月互相喜欢").append("</p>");
+            for (String x : s.str("body").split("\\n+")) if (!x.isBlank()) b.append("<p>").append(esc(x.strip())).append("</p>");
+            b.append("</article>");
+        }
+        return b.append("</div>").toString();
     }
 
     private Page pick(Page p, String slug) {
@@ -430,7 +456,7 @@ public class Site {
             main = b.append("</div>").toString();
             if (!p.type.equals("legal") && !p.type.equals("none")) main += "<section class=\"end\"><div class=\"wrap\"><h2>" + (ja ? "真剣に結婚を考える方のために" : "认真找，从真实资料开始") + "</h2><p>" + (ja ? "登録は無料です。18歳未満の方は利用できません。" : "注册免费。未满 18 岁禁止使用。") + "</p><a class=\"btn\" href=\"" + join(p) + "\">" + (ja ? "無料で登録する" : "免费注册") + "</a></div></section>";
         }
-        String title = esc(p.title), desc = esc(p.desc), canon = abs(p.url()), og = base + "/og/" + (p.type.equals("legal") || p.type.equals("none") ? (ja ? "home-ja" : "home") : p.og()) + ".png";
+        String title = esc(p.title), desc = esc(p.desc), canon = abs(p.url()), og = base + "/og/" + (Set.of("legal", "none", "stories").contains(p.type) ? (ja ? "home-ja" : "home") : p.og()) + ".png";
         StringBuilder h = new StringBuilder("<!doctype html>\n<html lang=\"").append(p.code()).append("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>").append(title).append("</title>\n");
         if (p.type.equals("none")) h.append("<meta name=\"robots\" content=\"noindex\">\n");
         else {
@@ -449,12 +475,14 @@ public class Site {
         h.append("<meta name=\"theme-color\" content=\"#ffffff\">\n<meta name=\"format-detection\" content=\"telephone=no\">\n<link rel=\"alternate\" type=\"application/atom+xml\" title=\"HeartLink 文章\" href=\"/feed.xml\">\n<link rel=\"manifest\" href=\"").append(p.ja() ? "/manifest.ja.webmanifest" : "/manifest.webmanifest").append("\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" href=\"/icons/icon.svg\" type=\"image/svg+xml\">\n<link rel=\"apple-touch-icon\" href=\"/icons/apple-touch-icon.png\">\n<style>").append(css).append("</style>\n</head>\n<body>\n");
         List<Page> menu = menu(p.lang);
         String links = menu.stream().map(x -> "<a href=\"" + x.url() + "\"" + (x == p ? " aria-current=\"page\"" : "") + ">" + esc(x.name) + "</a>").collect(Collectors.joining());
-        Page other = pages.get(ja ? p.path : p.path.equals("/") ? "/ja" : "/ja" + p.path);
+        Page other = other(p);
         String lang = "<a class=\"lang\" lang=\"" + (ja ? "zh-Hans" : "ja") + "\" hreflang=\"" + (ja ? "zh-Hans" : "ja") + "\" href=\"" + (other != null ? other.url() : ja ? "/" : "/ja") + "\">" + (ja ? "中文" : "日本語") + "</a>";
         h.append("<a class=\"skip\" href=\"#main\">").append(ja ? "本文へ" : "跳到正文").append("</a>\n<header><div class=\"wrap bar\"><a class=\"logo\" href=\"").append(u.apply("/")).append("\">HeartLink</a><nav aria-label=\"").append(ja ? "メニュー" : "主导航").append("\">").append(links).append("</nav>").append(lang)
             .append("<a class=\"btn s\" href=\"").append(join(p.type.equals("none") ? pages.get(ja ? "/ja" : "/") : p)).append("\">").append(ja ? "登録／ログイン" : "注册／登录").append("</a><details class=\"menu\"><summary aria-label=\"").append(ja ? "メニューを開く" : "打开菜单").append("\"><span></span></summary><div>").append(links).append(lang).append("</div></details></div></header>\n<main id=\"main\">")
             .append(main).append("</main>\n<footer><div class=\"wrap\"><p class=\"age\">").append(ja ? "18歳未満の方は利用できません" : "未满 18 岁禁止使用（18歳未満利用禁止）").append("</p><div class=\"cols\">");
-        column(h, ja ? "サービス" : "服务", menu.stream().filter(x -> !x.path.equals("/areas") && !x.path.equals("/articles")).toList(), p);
+        List<Page> serve = new ArrayList<>(menu.stream().filter(x -> !x.path.equals("/areas") && !x.path.equals("/articles")).toList());
+        of("stories", p.lang).stream().filter(this::shown).forEach(serve::add);
+        column(h, ja ? "サービス" : "服务", serve, p);
         if (!ja) column(h, "开放地区", of("area", "zh"), p);
         column(h, ja ? "記事" : "文章", of("article", p.lang), p);
         List<Page> about = new ArrayList<>();

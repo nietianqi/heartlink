@@ -5,6 +5,7 @@ import jp.heartlink.common.*;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.*;
@@ -52,7 +53,7 @@ public class Realtime extends TextWebSocketHandler implements HandshakeIntercept
 
     @Override public boolean beforeHandshake(ServerHttpRequest q, ServerHttpResponse s, WebSocketHandler h, Map<String, Object> attrs) {
         Row r = q instanceof ServletServerHttpRequest sq ? sessions.find(Sessions.cookie(sq.getServletRequest(), Sessions.SID)) : null;
-        if (r == null || !"full".equals(r.str("scope"))) return false;
+        if (r == null || !"full".equals(r.str("scope"))) { s.setStatusCode(HttpStatus.UNAUTHORIZED); return false; }
         attrs.put("uid", r.lng("id"));
         return true;
     }

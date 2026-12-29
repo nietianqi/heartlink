@@ -7,7 +7,7 @@ import { start } from './server.mjs';
 const phone = (n) => '0900000' + String(n).padStart(4, '0'); // 演示会员 1–8 男，9–17 女
 const same = (a, b, what) => { if (a !== b) throw new Error(`${what}：应为 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`); };
 
-// 各个流程同时运行：员工账号第一次登录要绑定两步验证，所以每个流程用不同的员工账号
+// 几个流程同时运行：员工账号第一次登录要绑定两步验证，所以每个流程用不同的员工账号
 const flows = {
   '公开页面到注册': async ({ web, admin, srv }) => {
     const p = await web();
@@ -243,6 +243,73 @@ const flows = {
     same(srv.sql(`select status from mm_contracts where id=${id}`), 'serving', '补交后的合同状态');
   },
 
+  '确定认真交往，写故事，审核后公开': async ({ web, admin, srv }) => {
+    const [a, b, m, v] = await Promise.all([web(), web(), admin(), web()]);
+    srv.sql(`insert into staff(login,name,role,is_lead,pass_hash,created_at) select 'ops2','运营二',role,is_lead,pass_hash,created_at from staff where login='ops'`);
+    await Promise.all([b.login(phone(12)), m.staff('ops2')]);
+    await b.goto('/settings');
+    await b.click('第一张以外的照片');
+    await b.click('配对后显示');
+    await b.until(`!document.querySelector('.sheet')&&document.body.innerText.includes('配对后显示')`);
+    srv.sql('delete from otps where used_at is not null'); // 同一个手机号刚在别的流程里登录过，不等 60 秒
+    await a.login(phone(3));
+    const post = (p, u, body) => p.ev(`fetch(${JSON.stringify(u)},{method:'POST',headers:{'Content-Type':'application/json','X-HL':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then((r)=>r.json())`);
+    await post(a, '/api/likes', { to: 12 });
+    const { match: { threadId } } = await post(b, '/api/likes', { to: 3 });
+    await post(a, `/api/threads/${threadId}/messages`, { text: '今天聊得很开心' });
+    await a.goto('/chat/' + threadId);
+    await a.click('更多操作');
+    await a.click('确定认真交往');
+    await a.see('先互相聊几句'); // 只有一方说过话时还不能提
+    await a.click('知道了');
+    await post(b, `/api/threads/${threadId}/messages`, { text: '我也是' });
+    await a.goto('/chat/' + threadId);
+    await b.goto('/chat/' + threadId);
+    await a.click('更多操作');
+    await a.click('确定认真交往');
+    await a.click('告诉对方');
+    await a.see('已提出认真交往');
+    await b.see('想和你确定认真交往'); // 不用刷新页面
+    await b.click('同意');
+    await b.click('同意，认真交往');
+    for (const p of [a, b]) await p.see('正在认真交往');
+    await a.goto('/');
+    await a.see('交往期间不推荐新的人');
+    await a.goto('/story');
+    await a.see('再过一段时间来写吧');
+    srv.sql('update matches set steady_at=date_sub(steady_at, interval 31 day) where steady_at is not null');
+    await v.goto('/stories');
+    await v.until(`document.title.includes('页面不存在')`); // 没有公开的故事时，这个页面不存在
+    await a.goto('/story');
+    await a.fill('#sn', 'J 和 Q');
+    await a.fill('#st', '从一条徒步路线聊起');
+    await a.fill('#sb', '（测试用）我们先在聊天里说各自走过的路线，第一次见面去了上野，走了很久也没有觉得累。后来每个周末都会见面，慢慢开始聊以后住在哪里、怎么安排工作和家人，觉得可以一起认真走下去。');
+    await a.click('内容是真实的');
+    await a.click('发给');
+    await a.see('等对方同意');
+    await b.goto('/story');
+    await b.click('同意公开');
+    await b.see('审核中');
+    await m.goto('/stories');
+    await m.see('从一条徒步路线聊起');
+    await m.click('公开');
+    await m.see('已公开');
+    await v.goto('/stories');
+    await v.see('从一条徒步路线聊起');
+    await b.goto('/story');
+    await b.click('撤下'); // 任何一方都可以撤下
+    await b.click('撤下');
+    await b.see('已撤下');
+    await v.goto('/stories');
+    await v.until(`document.title.includes('页面不存在')`);
+    await a.goto('/chat/' + threadId);
+    await a.click('结束');
+    await a.click('结束');
+    await a.gone('正在认真交往');
+    await a.goto('/');
+    await a.see('今日推荐');
+  },
+
   '请红娘牵线：对方同意后才付款': async ({ web, admin, srv }) => {
     const [a, b, m] = await Promise.all([web(), web(), admin()]);
     await Promise.all([a.login(phone(13)), m.staff('admin')]);
@@ -371,7 +438,8 @@ mkdirSync(OUT, { recursive: true });
 const srv = await start();
 const browser = await launch();
 let failed = 0;
-await Promise.all(Object.entries(flows).filter(([n]) => !only.length || only.some((x) => n.includes(x))).map(async ([name, flow]) => {
+const queue = Object.entries(flows).filter(([n]) => !only.length || only.some((x) => n.includes(x)));
+const one = async ([name, flow]) => {
   const t = Date.now(), pages = [], open = (base, w, h) => async (lang) => { const p = await browser.page(base, w, h, 1, lang); pages.push(p); return p; };
   try {
     await flow({ web: open(srv.web, 375, 667), admin: open(srv.admin, 1360, 800), srv });
@@ -383,7 +451,9 @@ await Promise.all(Object.entries(flows).filter(([n]) => !only.length || only.som
     console.log(`✗ ${name}\n    ${e.message}`);
     for (const [i, p] of pages.entries()) await p.shot(path.join(OUT, `${name}-${i + 1}.png`)).catch(() => {});
   }
-}));
+};
+// 同时最多跑 5 个：再多时电脑忙不过来，会错过几秒后自动消失的提示
+await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await one(queue.shift()); }));
 await browser.close();
 const serverErrors = srv.errors();
 if (serverErrors.length) writeFileSync(path.join(OUT, 'server.log'), srv.log());

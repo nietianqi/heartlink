@@ -75,12 +75,13 @@ public class Marriages implements Shop {
             if (m.str("kind").equals("registered")) throw ApiException.conflict("已经登记结婚的，不适用分手退款");
             boolean paid = m.str("status").equals("paid");
             if (paid && clock.today().isAfter(m.date("refundUntil"))) throw ApiException.conflict("已经过了退款期限（" + d(m.date("refundUntil")) + "）");
+            if (paid && db.exists("select 1 from orders where id=? and status='refunding'", m.lng("orderId"))) throw ApiException.conflict("成婚费有一笔退款正在处理，请等财务处理完再记录");
             db.exec("update mm_marriages set status='broken',broken_at=? where id=?", clock.now(), id);
             mm.log(m.lng("contractId"), staffId, "没有登记并分手" + (paid ? "，成婚费全额退还，等财务审批" : "，不用付成婚费") + "。" + note);
             if (paid) {
                 Row o = db.one("select * from orders where id=?", m.lng("orderId"));
                 int amt = o.i("amount") - o.i("refundedAmount");
-                if (amt > 0 && o.str("status").equals("paid")) billing.requestRefund(o.lng("id"), amt, "成婚确认后 " + db.num("select refund_days from mm_contracts where id=?", m.lng("contractId")) + " 天内没有登记并分手，全额退还成婚费", false, staffId);
+                if (amt > 0) billing.requestRefund(o.lng("id"), amt, "成婚确认后 " + db.num("select refund_days from mm_contracts where id=?", m.lng("contractId")) + " 天内没有登记并分手，全额退还成婚费", false, staffId);
             }
         });
     }

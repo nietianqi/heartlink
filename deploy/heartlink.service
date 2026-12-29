@@ -1,0 +1,32 @@
+# /etc/systemd/system/heartlink.service
+[Unit]
+Description=HeartLink
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+User=heartlink
+Group=heartlink
+EnvironmentFile=/etc/heartlink/app.env
+WorkingDirectory=/opt/heartlink/current
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=50 -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -jar server/target/heartlink-server.jar
+Restart=always
+RestartSec=5
+# Java 收到停止信号后正常退出时返回 143
+SuccessExitStatus=143
+TimeoutStopSec=60
+
+# 程序只能写自己的数据和日志目录
+UMask=0077
+StateDirectory=heartlink
+LogsDirectory=heartlink
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

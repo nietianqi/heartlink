@@ -78,6 +78,9 @@ figcaption{font-size:13px;color:var(--mu);text-align:center;margin-top:10px}
 .links{margin:0;padding-left:1.2em}
 .links b{font-weight:400}
 details.q{border-bottom:1px solid var(--line);padding:4px 0}
+.tales{display:grid;gap:16px;margin:18px 0}
+.tales article{border:1px solid var(--line);border-radius:14px;padding:20px 22px;background:#fff}
+.tales article>h3{margin:0 0 4px}.tales p{margin:8px 0 0}.tales .by{margin:0}
 details.q summary{cursor:pointer;font-weight:700;color:var(--dark);padding:12px 0}
 details.q p{color:var(--ink2)}
 .end{background:var(--dark);color:#fff;padding:48px 0;text-align:center;margin-top:64px}

@@ -117,10 +117,13 @@ class GrowthTest extends TestBase {
         assertEquals(8600, db.num("select refunded_amount from orders where user_id=? and kind='subscribe'", a.id));
         assertEquals("VIP", tier(a), "这个月可以用完");
         assertTrue((boolean) a.get("/api/me").ok().at("paused"), "不再推荐给别人");
+        assertEquals(409, a.post("/api/membership/resume").status(), "已经退了款，到期前不能恢复续费");
+        assertEquals(409, a.post("/api/checkout/preview", "item", "SVIP").status(), "也不能按没退款的价格升级");
         clock.setFixed(T0.plusMonths(2).plusHours(2));
         jobs.runAll();
         assertEquals("FREE", tier(a));
         assertEquals(1, db.num("select count(*) from orders where user_id=?", a.id), "没有再扣款");
+        assertEquals(7500, a.post("/api/checkout/preview", "item", "VIP", "months", 3).ok().num("amount"), "到期后可以重新购买");
     }
 
     // ---------------------------------------------------------------- 单次牵线
@@ -185,6 +188,7 @@ class GrowthTest extends TestBase {
         c.post("/api/mm/singles/" + y + "/cancel").ok();
         assertEquals("refunded", db.one("select status from orders where kind='single' and ref_id=?", y).str("status"));
         assertTrue((boolean) a.get("/api/mm").ok().at("singles.0.refunded"));
+        assertEquals(409, a.post("/api/mm/singles", "to", c.id).status(), "对方取消过的，90 天内也不再问");
         // 自己取消：定了时间就不退
         long z = ask(a, d);
         mm.post("/admin-api/singles/" + z + "/ask", "intro", "介绍").ok();
@@ -278,5 +282,21 @@ class GrowthTest extends TestBase {
         s.put("replyDays", 5);
         ops.put("/admin-api/config/single", "value", s, "confirm", true).ok();
         assertEquals(4800, cfg.i("single.price"));
+    }
+
+    @Test void 见面以后对方屏蔽_不算取消() {
+        billing(true);
+        Http a = member("子墨", "m", 32), b = member("小雨", "f", 29), mm = staff("matchmaker");
+        card(a, "4242");
+        long id = ask(a, b);
+        mm.post("/admin-api/singles/" + id + "/ask", "intro", "介绍").ok();
+        b.post("/api/mm/singles/" + id + "/reply", "accept", true).ok();
+        buy(a, "SINGLE", "ref", id).ok();
+        mm.post("/admin-api/singles/" + id + "/meet", "at", clock.today() + "T14:00", "place", "上野").ok();
+        clock.setFixed(T0.withHour(14).withMinute(5));
+        b.post("/api/blocks", "userId", a.id).ok();
+        assertEquals("paid", db.one("select status from orders").str("status"));
+        jobs.runAll();
+        assertEquals("met", db.one("select status from mm_singles").str("status"));
     }
 }

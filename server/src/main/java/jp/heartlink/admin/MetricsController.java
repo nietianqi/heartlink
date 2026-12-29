@@ -69,7 +69,38 @@ public class MetricsController {
         fill(daily, "revenue", "select date(o.paid_at) d, sum(o.amount-o.refunded_amount) n from orders o join users u on u.id=o.user_id where o.paid_at>=?" + g + " group by d", from);
         Row pool = db.one("select sum(gender='m') m, sum(gender='f') f from users where status='open' and verified_at is not null");
         return Json.map("metrics", l, "daily", daily.values(), "pool", Json.map("m", (long) pool.dbl("m"), "f", (long) pool.dbl("f"), "waitlist", db.num("select count(*) from users where status='waitlist'")),
-            "plans", db.list("select plan, count(*) n from subscriptions where status in ('active','grace') group by plan"), "service", gender.isEmpty() ? service(from, now) : null);
+            "plans", db.list("select plan, count(*) n from subscriptions where status in ('active','grace') group by plan"), "service", gender.isEmpty() ? service(from, now) : null, "funnel", funnel(from, g), "areas", gender.isEmpty() ? areas(now) : null, "leave", leave(from, gender));
+    }
+
+    /** 这段时间注册的人，现在分别走到了哪一步。已经注销并删除资料的人不在内。 */
+    private List<Map<String, Object>> funnel(LocalDateTime from, String g) {
+        String mine = "exists(select 1 from matches x where (x.a_id=u.id or x.b_id=u.id)";
+        Row r = db.one("select count(*) registered, coalesce(sum(u.verified_at is not null),0) verified, coalesce(sum(" + mine + ")),0) matched, coalesce(sum(" + mine + " and x.first_message_at is not null)),0) talked,"
+            + " coalesce(sum(" + mine + " and exists(select 1 from date_plans d where d.match_id=x.id and d.status in ('accepted','done')))),0) dated, coalesce(sum(" + mine + " and x.steady_at is not null)),0) steady"
+            + " from users u where u.created_at>=? and u.gender is not null" + g, from);
+        List<Map<String, Object>> l = new ArrayList<>();
+        for (String[] x : new String[][]{{"registered", "注册"}, {"verified", "完成认证"}, {"matched", "有过配对"}, {"talked", "聊过天"}, {"dated", "约好见面"}, {"steady", "认真交往"}}) l.add(Json.map("name", x[1], "n", (long) r.dbl(x[0])));
+        return l;
+    }
+
+    /** 各地区现在能被推荐的会员。男女差得多的地方，就知道该去哪里找人。 */
+    private List<Map<String, Object>> areas(LocalDateTime now) {
+        String on = "u.status='open' and u.verified_at is not null and u.paused=0 and u.steady_match_id is null";
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (Row r : db.list("select u.pref, sum(" + on + " and u.gender='m') m, sum(" + on + " and u.gender='f') f, sum(" + on + " and u.last_active_at>=?) active, sum(u.status='waitlist') waiting from users u where u.pref is not null group by u.pref", now.minusDays(7)))
+            out.put(r.str("pref"), Json.map("pref", r.str("pref"), "m", (long) r.dbl("m"), "f", (long) r.dbl("f"), "active", (long) r.dbl("active"), "waiting", (long) r.dbl("waiting")));
+        for (String p : cfg.strings("openPrefs")) out.putIfAbsent(p, Json.map("pref", p, "m", 0L, "f", 0L, "active", 0L, "waiting", 0L));
+        return out.values().stream().filter(x -> (Long) x.get("m") + (Long) x.get("f") + (Long) x.get("waiting") > 0 || cfg.strings("openPrefs").contains((String) x.get("pref")))
+            .sorted(Comparator.comparing(x -> -(Long) x.get("m") - (Long) x.get("f"))).toList();
+    }
+
+    /** 注销时选的原因（可以多选）：等待删除的，加上已经删除后只留下的次数。 */
+    private List<Map<String, Object>> leave(LocalDateTime from, String gender) {
+        Map<String, Long> n = new HashMap<>();
+        String g = gender.isEmpty() ? "" : " and gender='" + gender + "'";
+        for (Row r : db.list("select delete_reasons reasons from users where status='pending_delete' and delete_requested_at>=?" + g + " union all select props->'$.reasons' from events where name='account_deleted' and created_at>=? and props->'$.reasons' is not null" + g, from, from))
+            for (String k : r.strings("reasons")) n.merge(k, 1L, Long::sum);
+        return n.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).map(e -> Json.map("k", e.getKey(), "n", e.getValue())).toList();
     }
 
     /** 服务情况：脱单、红娘工时、牵线、邀请、活动。 */
@@ -80,6 +111,7 @@ public class MetricsController {
             + db.num("select count(*) from events where name='account_deleted' and created_at>=? and props->>'$.found'='true'", from);
         return List.of(
             Json.map("name", "脱单人数", "value", couples, "unit", "人", "note", "提前离开退款、成婚确认、注销时选“找到对象了”的合计"),
+            Json.map("name", "认真交往中", "value", db.num("select count(*) from matches where status='active' and steady_at is not null and steady_end_at is null"), "unit", "对", "note", "这段时间新开始 " + db.num("select count(*) from events where name='steady_start' and created_at>=?", from) + " 对，结束 " + db.num("select count(*) from events where name='steady_end' and created_at>=?", from) + " 对"),
             Json.map("name", "红娘客户", "value", clients, "unit", "位", "note", "现在服务中的合同"),
             Json.map("name", "每位客户工时", "value", clients == 0 ? 0 : Math.round(minutes / 6.0 / clients) / 10.0, "unit", "小时", "note", "这个月的平均，目标不超过 5 小时", "bad", clients > 0 && minutes > 300 * clients),
             Json.map("name", "单次牵线", "value", db.num("select count(*) from mm_singles where created_at>=?", from), "unit", "次", "note", "其中安排了见面 " + db.num("select count(*) from mm_singles where created_at>=? and meet_at is not null", from) + " 次"),
@@ -115,6 +147,9 @@ public class MetricsController {
         StringBuilder x = new StringBuilder("\uFEFF指标,定义,分子,分母,比率（%）,目标\r\n");
         for (Object o : (List<?>) d.get("metrics")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", OpsController.csv((String) r.get("name")), OpsController.csv((String) r.get("def")), r.get("num").toString(), r.get("den").toString(), r.get("rate") == null ? "" : r.get("rate").toString(), OpsController.csv((String) r.get("target")))).append("\r\n"); }
         if (d.get("service") instanceof List<?> sv) { x.append("\r\n项目,数值,单位,说明\r\n"); for (Object o : sv) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", OpsController.csv((String) r.get("name")), r.get("value").toString(), (String) r.get("unit"), OpsController.csv((String) r.get("note")))).append("\r\n"); } }
+        x.append("\r\n走到的一步,人数\r\n");
+        for (Object o : (List<?>) d.get("funnel")) { Map<?, ?> r = (Map<?, ?>) o; x.append(r.get("name")).append(',').append(r.get("n")).append("\r\n"); }
+        if (d.get("areas") instanceof List<?> ar) { x.append("\r\n地区,男,女,近 7 天来过,候补\r\n"); for (Object o : ar) { Map<?, ?> r = (Map<?, ?>) o; x.append(OpsController.csv((String) r.get("pref"))).append(',').append(r.get("m")).append(',').append(r.get("f")).append(',').append(r.get("active")).append(',').append(r.get("waiting")).append("\r\n"); } }
         x.append("\r\n日期,注册,认证,配对,收入（日元）\r\n");
         for (Object o : (Collection<?>) d.get("daily")) { Map<?, ?> r = (Map<?, ?>) o; x.append(String.join(",", r.get("day").toString(), r.get("registered").toString(), r.get("verified").toString(), r.get("matches").toString(), r.get("revenue").toString())).append("\r\n"); }
         audit.log(s, "导出指标", null, "days", days);

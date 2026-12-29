@@ -15,8 +15,9 @@ public class Cards {
     private static final Set<String> USER_TEXT = Set.of("职业", "家乡");
     private final Db db;
     private final AppClock clock;
+    private final Visibility vis;
 
-    public Cards(Db db, AppClock clock) { this.db = db; this.clock = clock; }
+    public Cards(Db db, AppClock clock, Visibility vis) { this.db = db; this.clock = clock; this.vis = vis; }
 
     private static final String SQL = "select u.id,u.birth_date,u.pref,u.city,u.gender,u.age_status,u.live_verified,u.edu_verified,u.income_verified,u.single_on,u.last_active_at,u.paused,u.settings,p.* from users u join profiles p on p.user_id=u.id where u.id in (%s)";
 
@@ -43,7 +44,7 @@ public class Cards {
         Map<Long, Map<String, Object>> out = new HashMap<>();
         if (ids.isEmpty()) return out;
         Map<Long, List<Long>> photos = photos(ids);
-        for (Row u : db.list(SQL.formatted(Db.in(ids)))) out.put(u.lng("id"), brief(u, photos.getOrDefault(u.lng("id"), List.of())));
+        for (Row u : db.list(SQL.formatted(Db.in(ids)))) out.put(u.lng("id"), brief(u, photos.getOrDefault(u.lng("id"), List.of()), false));
         return out;
     }
 
@@ -53,7 +54,12 @@ public class Cards {
         return m;
     }
 
-    private Map<String, Object> brief(Row u, List<Long> photos) {
+    /** 会员选了“配对后才显示其他照片”。 */
+    public static boolean photosLocked(Row u) { return "matched".equals(u.obj("settings").get("photos")); }
+
+    private Map<String, Object> brief(Row u, List<Long> photos, boolean all) {
+        int more = !all && photosLocked(u) ? Math.max(0, photos.size() - 1) : 0;
+        if (more > 0) photos = photos.subList(0, 1);
         Set<String> hide = new HashSet<>(u.strings("hiddenFields"));
         List<String> tags = new ArrayList<>();
         if (u.has("marryWhen") && !hide.contains("marryWhen")) tags.add(u.str("marryWhen").equals("right_one") ? "遇到合适的人就结婚" : "希望" + (u.str("marryWhen").equals("soon") ? "尽快结婚" : " 1–2 年内结婚"));
@@ -64,13 +70,14 @@ public class Cards {
         return Json.map("id", u.lng("id"), "name", u.str("nickname"), "age", AppClock.age(u.date("birthDate"), clock.today()),
             "pref", Lang.t(travel != null ? travel : u.str("pref")), "city", travel != null ? null : Lang.t(u.str("city")),
             "occupation", hide.contains("occupation") ? null : u.str("occupation"), "height", hide.contains("height") ? null : u.get("height"),
-            "badges", badges(u, clock.today()), "tags", tags, "photos", photos);
+            "badges", badges(u, clock.today()), "tags", tags, "photos", photos, "morePhotos", more);
     }
 
-    public Map<String, Object> full(long id) {
+    /** viewer：谁在看，决定能不能看到全部照片。工作人员看时传会员本人的编号。 */
+    public Map<String, Object> full(long id, long viewer) {
         Row u = db.one(SQL.formatted(id));
         if (u == null) throw ApiException.notFound();
-        Map<String, Object> m = brief(u, photos(List.of(id)).getOrDefault(id, List.of()));
+        Map<String, Object> m = brief(u, photos(List.of(id)).getOrDefault(id, List.of()), vis.mutual(viewer, id));
         Set<String> hide = new HashSet<>(u.strings("hiddenFields"));
         List<String[]> f = new ArrayList<>();
         add(f, hide, "height", "身高", u.has("height") ? u.i("height") + " cm" : null);

@@ -6,6 +6,7 @@ import { options, words } from '../dict';
 import { photo } from '../format';
 import { canPrompt, install, installed, onInstallable } from '../pwa';
 import { AskSingle } from './more';
+import { SteadyHome } from './steady';
 import { Badges, Chips, Confirm, Empty, Err, Field, Head, Ico, Loading, Lock, Range, Sheet, useBusy, useLoad } from '../ui';
 
 /** 需要年龄确认时的引导 */
@@ -71,6 +72,7 @@ export function ProfileBody({ c }: { c: Full }) {
         {v.talk.length > 0 && <p className="sm"><span className="mu">可以聊聊：</span>{v.talk.join('、')}</p>}
         <p className="mu xs">根据你们各自回答的价值观问题计算，只供参考。</p>
       </div> : c.id !== me.id && me.answered < 6 && <Link className="card soft match sm" to="/values"><b>你们合不合拍？</b><br /><span className="mu">先回答 6 道价值观问题，就能看到和对方的合拍度。</span></Link>}
+      {c.morePhotos > 0 && <p className="mu sm lockp"><Ico n="lock" s={15} />还有 {c.morePhotos} 张照片，互相喜欢后可以看</p>}
       {c.bio && <><div className="sec2" style={{ marginTop: 6 }}>自我介绍</div><p style={{ whiteSpace: 'pre-wrap' }}>{c.bio}</p></>}
       {c.allTags.length > 0 && <><div className="sec2">兴趣</div><div>{c.allTags.map((t) => <span key={t} className="tagv">{t}</span>)}</div></>}
       <div className="sec2">基本资料</div>
@@ -179,13 +181,14 @@ export function Home() {
       {me.restrict && <Link to="/safety/appeal" className="ban red" style={{ margin: '10px 14px 0' }}><Ico n="warn" s={18} />你的账号目前受到限制：{me.restrict.reason}。点这里查看和申诉。</Link>}
       {me.paused && <Link to="/settings" className="ban" style={{ margin: '10px 14px 0' }}><Ico n="clock" s={18} />你的资料已暂停展示。点这里恢复。</Link>}
       {!me.verified && c && <Link to="/age" className="ban" style={{ margin: '10px 14px 0' }}><Ico n="shield" s={18} />{me.progress.age.status === 'reviewing' ? '年龄确认正在审核，通过后可以喜欢和聊天' : '完成年龄确认后才能喜欢和聊天，现在去确认'}</Link>}
-      {err ? <Err e={err} retry={load} /> : !d ? <Loading /> : !c ? <Done d={d} /> : (
+      {err ? <Err e={err} retry={load} /> : !d ? <Loading /> : d.steady ? <SteadyHome s={d.steady} onChange={load} /> : !c ? <Done d={d} /> : (
         <div className="rec">
           <div className="lf">
             <div className="deck">
               {d.cards[1] && <div className="pc2" style={{ transform: 'scale(.96)', opacity: 0.75 }} aria-hidden="true"><img src={photo(d.cards[1].photos[0])} alt="" /></div>}
               <article key={c.id} className={'pc2' + (out ? ' go' : back ? ' back' : '')} style={{ transform: tx, opacity: out ? 0 : 1 }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label={`${c.name}，${c.age} 岁`}>
                 <img src={photo(c.photos[i])} alt={`${c.name}的照片 ${i + 1}`} draggable={false} />
+                {c.morePhotos > 0 && <span className="pcount"><Ico n="lock" s={12} w={2.2} /> 还有 {c.morePhotos} 张</span>}
                 {c.photos.length > 1 && <><div className="pbar">{c.photos.map((p, k) => <i key={p} className={k === i ? 'on' : ''} />)}</div><span className="pcount">{i + 1}/{c.photos.length}</span></>}
                 {dx > 50 && <span className="stampv y">喜欢</span>}{dx < -50 && <span className="stampv n">跳过</span>}
                 <div className="pov">

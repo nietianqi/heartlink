@@ -3,7 +3,7 @@ import { api } from './api';
 
 export type Tier = 'FREE' | 'VIP' | 'SVIP';
 export interface Plan { tier: Tier; beta: boolean; until: string | null; plan: string | null; grace: boolean; autoRenew: boolean; likesLeft: number | null; chatsLeft: number | null; supersLeft: number; gift: boolean; giftDays: number }
-export interface Brief { id: number; name: string; age: number; pref: string; city: string; occupation: string | null; height: number | null; badges: string[]; tags: string[]; photos: number[] }
+export interface Brief { id: number; name: string; age: number; pref: string; city: string; occupation: string | null; height: number | null; badges: string[]; tags: string[]; photos: number[]; morePhotos: number }
 export interface Full extends Brief { active: string; bio: string | null; allTags: string[]; fields: { k: string; v: string }[]; ideal: string | null; likesYou?: boolean; superYou?: boolean; note?: string | null; single?: { price: number; id: number | null; status: string | null; blocked: string | null } | null; liked?: boolean; threadId?: number | null; kind?: string; values?: { percent: number; same: { q: string; a: string }[]; talk: string[] } | null }
 export interface Match { id: number; threadId: number; peer: Brief; openers: string[] }
 export type Me = any;

@@ -109,7 +109,38 @@ class Story {
             Crypto.hex(16), ids.get("采薇"), "一直推荐自己店里的课程，说了不需要还在发。", now.minusHours(4), now.plusHours(20), ids.get("一凡"));
         db.exec("update reports set no=? where id=?", "RP-%06d".formatted(rid), rid);
 
+        steady(ids, now);
         matchmaker(ids, now);
+    }
+
+    /** 认真交往的两对、标明是演示的故事、设置了照片隐私的会员，以及几条注销原因。 */
+    private void steady(Map<String, Long> ids, LocalDateTime now) {
+        long a = couple(ids, "承宇", "语桐", 118, 62, now, "你好，你也住在总武线附近吗？", "对，我在船桥，你呢？", "市川，坐车十几分钟。周末常去海边走走。", "三番濑海滨公园我也常去，傍晚很安静。", "那下次一起去看日落？", "好呀，记得带件外套，风有点大。");
+        long b = couple(ids, "星野", "念一", 90, 41, now, "你好，看到你养猫，它几岁了？", "两岁，叫芝麻，很黏人。你带团是不是经常出差？", "一个月两三次。每次都会想带点当地的点心回来。", "那以后芝麻负责看家，我负责吃点心。");
+        story(a, ids.get("承宇"), ids.get("语桐"), "C 和 Y", "（演示）从总武线的两站路开始", "这是演示数据，不是真实会员的故事。\n\n第一次聊天发现我们只隔着几站路，见面约在海边的公园。聊了几次以后，我们把以后住在哪里、要不要孩子、过年怎么安排都说清楚了。\n\n确定交往那天没有什么仪式，就是在回家的车上说：那我们就不再认识别人了吧。", "published", now);
+        story(b, ids.get("星野"), ids.get("念一"), "X 和 N", "（演示）他每次出差都带点心回来", "这是演示数据，不是真实会员的故事。\n\n认识的时候他常常不在东京，我们就约好每周通一次电话。后来他每次回来都带当地的点心，我才知道他一直记得我说过的话。现在我们打算明年春天去见双方父母。", "pending", now);
+        for (String x : List.of("安然", "知夏", "月白", "采薇")) db.exec("update users set settings=json_set(settings,'$.photos','matched') where id=? and (select count(*) from photos p where p.user_id=users.id and p.status='approved')>1", ids.get(x));
+        for (String[] x : new String[][]{{"m", "busy"}, {"f", "few"}, {"m", "few"}, {"f", "found"}}) db.insert("insert into events(name,user_id,gender,props,created_at) values('account_deleted',null,?,?,?)", x[0], Json.str(Json.map("found", x[1].equals("found"), "reasons", List.of(x[1]))), now.minusDays(4 + x[1].length()));
+    }
+
+    private long couple(Map<String, Long> ids, String x, String y, int met, int since, LocalDateTime now, String... lines) {
+        long a = ids.get(x), b = ids.get(y);
+        for (long u : new long[]{a, b}) db.exec("update users set created_at=?, verified_at=? where id=?", now.minusDays(met + 9), now.minusDays(met + 7), u);
+        long m = match(a, b, now.minusDays(met));
+        talk(m, now.minusDays(met), 0, x, ids, y, lines);
+        plan(m, a, now.minusDays(met - 12).withHour(14).withMinute(0), "walk", "车站前", "done", now.minusDays(met - 6));
+        LocalDateTime at = now.minusDays(since - 1);
+        chatSystem(m, "你们确定认真交往了。交往期间，双方都不会出现在推荐里，也不会收到新的喜欢。", at);
+        db.exec("update matches set steady_by=?, steady_at=?, steady_check_at=? where id=?", a, at, now.plusDays(9), m);
+        db.exec("update users set steady_match_id=? where id in (?,?)", m, a, b);
+        db.insert("insert into events(name,user_id,gender,props,created_at) values('steady_start',?,'m',?,?)", a, Json.str(Json.map("match", m)), at);
+        return m;
+    }
+
+    private void story(long match, long a, long b, String names, String title, String body, String status, LocalDateTime now) {
+        boolean open = status.equals("published");
+        db.insert("insert into stories(match_id,author_id,partner_id,lang,names,pref,met_on,title,body,status,author_ok_at,partner_ok_at,reviewed_at,published_at,created_at,updated_at) select ?,?,?,'zh',?,'千叶县',date(created_at),?,?,?,?,?,?,?,?,? from matches where id=?",
+            match, a, b, names, title, body, status, now.minusDays(3), now.minusDays(2), open ? now.minusDays(1) : null, open ? now.minusDays(1) : null, now.minusDays(3), now.minusDays(1), match);
     }
 
     /** 语言、日语水平、价值观问答。 */

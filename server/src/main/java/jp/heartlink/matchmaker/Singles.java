@@ -44,7 +44,7 @@ public class Singles implements Shop {
         if (vis.matched(me.id(), to)) return "你们已经配对，可以直接聊天";
         if (db.exists("select 1 from mm_singles where from_id=? and to_id=? and live=1", to, me.id())) return "红娘正在为你们牵线，请到“红娘”页查看";
         if (db.exists("select 1 from mm_recs where ((client_id=? and target_id=?) or (client_id=? and target_id=?)) and status in ('wait_a','wait_b','arranging','scheduled')", me.id(), to, to, me.id())) return "红娘正在为你们牵线，请到“红娘”页查看";
-        if (db.exists("select 1 from mm_singles where from_id=? and to_id=? and status in ('declined','expired','reviewed') and closed_at>?", me.id(), to, now.minusDays(90))) return "90 天内已经问过一次，暂时不能再问";
+        if (db.exists("select 1 from mm_singles where from_id=? and to_id=? and (status in ('declined','expired','reviewed') or status='canceled' and closed_by='b') and closed_at>?", me.id(), to, now.minusDays(90))) return "90 天内已经问过一次，暂时不能再问";
         if (db.num("select count(*) from mm_singles where from_id=? and live=1", me.id()) >= cfg.i("single.openMax")) return "最多同时请红娘问 " + cfg.i("single.openMax") + " 位，等有结果后再来";
         if (free() && db.num("select count(*) from mm_singles where price=0 and status<>'canceled'") >= cfg.i("single.freeTotal")) return "内测期的免费名额已经用完";
         return null;
@@ -60,6 +60,7 @@ public class Singles implements Shop {
     public long request(Member me, long to, String message) {
         me.needVerified();
         me.needFree(clock.now(), 1);
+        me.needSingle();
         if (!cfg.b("single.enabled")) throw ApiException.conflict("单次牵线还没有开放");
         return db.tx(() -> {
             db.list("select id from users where id in (?,?) order by id for update", me.id(), to);
@@ -199,6 +200,7 @@ public class Singles implements Shop {
         for (Row s : db.list("select * from mm_singles where (from_id=? or to_id=?) and live=1 for update", id, id)) {
             boolean a = s.lng("fromId") == id;
             if (e.otherId() != null && e.otherId() != s.lng(a ? "toId" : "fromId")) continue;
+            if (s.has("meetAt") && !s.time("meetAt").isAfter(clock.now())) continue; // 已经见过面，不算取消，由红娘回访
             stop(s, a ? "a" : "b", e.why(), null, null);
         }
     }
@@ -278,7 +280,7 @@ public class Singles implements Shop {
                 "text", a ? s.str("message") : s.has("intro") ? s.str("intro") : s.str("staffName") + "受一位会员委托，想介绍你们认识。", "canReply", !a && st.equals("asking"), "canPay", a && st.equals("agreed"),
                 "canCancel", OPEN.contains(st) && (a || !st.equals("asking")) && (!s.has("meetAt") || s.time("meetAt").isAfter(clock.now())), "paid", a && s.has("orderId"), "refundable", a && s.has("orderId") && !s.has("meetAt"), "refunded", a && s.bool("refunded"),
                 "why", a && st.equals("declined") && "s".equals(s.str("closedBy")) ? s.str("closeReason") : null, "closedBy", a || !"a".equals(s.str("closedBy")) ? s.str("closedBy") : "x");
-            if (!Set.of("declined", "expired", "canceled").contains(st) && vis.canView(userId, peer)) m.put("peer", cards.full(peer));
+            if (!Set.of("declined", "expired", "canceled").contains(st) && vis.canView(userId, peer)) m.put("peer", cards.full(peer, userId));
             else m.put("peerName", db.one("select nickname from profiles where user_id=?", peer).str("nickname"));
             out.add(m);
         }

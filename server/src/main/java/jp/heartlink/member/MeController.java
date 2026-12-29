@@ -35,7 +35,7 @@ public class MeController {
     /** 不登录也能读的公开信息：开放城市、价格、经营者信息、欢迎页文案。 */
     @Open @GetMapping("/public")
     public Map<String, Object> pub() {
-        return Json.map("openPrefs", cfg.get("openPrefs"), "billing", cfg.get("billing"), "prices", cfg.get("prices"), "super", cfg.get("super"), "quotas", cfg.get("quotas"), "mm", cfg.get("mm"), "terms", cfg.get("terms"), "invite", cfg.get("invite"), "single", cfg.get("single"), "trial", cfg.get("trial"), "target", cfg.get("target"), "meetups", cfg.get("meetups"), "partners", cfg.get("partners"),
+        return Json.map("openPrefs", cfg.get("openPrefs"), "billing", cfg.get("billing"), "prices", cfg.get("prices"), "super", cfg.get("super"), "quotas", cfg.get("quotas"), "mm", cfg.get("mm"), "terms", cfg.get("terms"), "invite", cfg.get("invite"), "single", cfg.get("single"), "trial", cfg.get("trial"), "target", cfg.get("target"), "meetups", cfg.get("meetups"), "steady", cfg.get("steady"), "stories", cfg.get("stories"), "partners", cfg.get("partners"),
             "seller", cfg.get("seller"), "idImageDays", cfg.i("review.idImageDays"), "welcome", Json.map("points", cfg.maps("welcome.points").stream().map(p -> Json.map("title", Lang.t((String) p.get("title")), "text", Lang.t((String) p.get("text")))).toList()), "vapid", push.publicKey(), "dev", !props.prod(), "payProvider", props.pay().provider(), "stripeKey", props.pay().stripePublishable());
     }
 
@@ -68,6 +68,7 @@ public class MeController {
         out.put("verified", me.verified());
         out.put("badges", Json.map("age", me.r.str("ageStatus").equals("approved"), "live", me.r.bool("liveVerified"), "single", Cards.single(me.r, clock.today()), "edu", me.r.bool("eduVerified"), "income", me.r.bool("incomeVerified")));
         out.put("paused", me.paused());
+        out.put("steady", me.steady());
         out.put("restrict", me.restrictLevel(now) == 0 ? null : Json.map("level", me.restrictLevel(now), "until", me.r.time("restrictUntil"), "reason", me.r.str("restrictReason")));
         out.put("settings", settings(me));
         out.put("plan", plans.summary(id));
@@ -76,7 +77,7 @@ public class MeController {
             "messages", db.num("select count(*) from messages m join thread_members tm on tm.thread_id=m.thread_id and tm.user_id=? join threads t on t.id=m.thread_id left join matches x on x.id=t.match_id where m.id>tm.last_read_id and not (m.sender='member' and m.sender_id=?) and (t.kind<>'match' or x.status='active')", id, id)
                 + db.num("select count(*) from matches x join threads t on t.match_id=x.id where x.status='active' and x.first_message_at is null and ((x.a_id=? and not x.seen_a) or (x.b_id=? and not x.seen_b))", id, id),
             "notices", db.num("select count(*) from notifications where user_id=? and read_at is null", id),
-            "likes", db.num("select count(*) from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>? and u.status='open' and not u.paused", id, now),
+            "likes", db.num("select count(*) from likes l join users u on u.id=l.from_id where l.to_id=? and l.status='active' and l.expires_at>? and u.status='open' and not u.paused and u.steady_match_id is null", id, now),
             "mm", db.num("select count(*) from mm_recs where (client_id=? and status='wait_a') or (target_id=? and status='wait_b')", id, id)
                 + db.num("select count(*) from mm_singles where (to_id=? and status='asking') or (from_id=? and status='agreed')", id, id) + db.num("select count(*) from mm_marriages where user_id=? and status in ('reported','confirmed')", id)));
         // 还没看过的配对：下次打开 App 时弹出配对成功页
@@ -101,7 +102,7 @@ public class MeController {
         Object n = s.get("notify");
         Map<String, Object> notify = Json.map("match", true, "mm", true, "promo", false, "preview", false);
         if (n instanceof Map<?, ?> m) m.forEach((k, v) -> notify.put((String) k, v));
-        return Json.map("visibility", s.getOrDefault("visibility", "all"), "stealth", Boolean.TRUE.equals(s.get("stealth")), "travelPref", s.get("travelPref"), "notify", notify,
+        return Json.map("visibility", s.getOrDefault("visibility", "all"), "photos", s.getOrDefault("photos", "all"), "stealth", Boolean.TRUE.equals(s.get("stealth")), "travelPref", s.get("travelPref"), "notify", notify,
             "blockCount", db.num("select count(*) from blocks where from_id=?", me.id()), "companyCount", db.num("select count(*) from hidden_companies where user_id=?", me.id()));
     }
 
@@ -109,6 +110,7 @@ public class MeController {
     public Map<String, Object> saveSettings(Member me, @RequestBody Body b) {
         Map<String, Object> s = me.r.obj("settings");
         if (b.has("visibility")) s.put("visibility", b.oneOf("visibility", "all", "liked"));
+        if (b.has("photos")) s.put("photos", b.oneOf("photos", "all", "matched"));
         if (b.has("stealth")) {
             if (b.flag("stealth") && !plans.of(me.id()).svip()) throw new ApiException(403, "need_svip", "隐身浏览是 SVIP 权益");
             s.put("stealth", b.flag("stealth"));
